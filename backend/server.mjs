@@ -144,7 +144,7 @@ const server=http.createServer(async(req,res)=>{
 });
 // A dedicated websocket relay for webblox, forwarded only to the configured Blox server.
 server.on('upgrade',(req,socket,head)=>{
- if(req.url?.split('?')[0]===wispPath)return handleGoopWisp(req,socket,head,ORIGINS);
+ if(req.url?.split('?')[0]===wispPath)return handleGoopWisp(req,socket,head);
  if(!req.url?.startsWith('/wisp/'))return socket.destroy();
  const to=new URL(targets.blox),up=http.request({hostname:to.hostname,port:to.port||80,path:req.url,headers:req.headers});
  up.on('upgrade',(response,upSocket,upHead)=>{

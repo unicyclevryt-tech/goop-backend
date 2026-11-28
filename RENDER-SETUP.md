@@ -64,8 +64,7 @@ typed into a chat message is blocked by the filter.
 The gateway also runs Goop's own Wisp server, which the web browser in Goop connects
 through: `wss://<gateway host>/goop-wisp/` (for example
 `wss://goop-gateway2.onrender.com/goop-wisp/`). It only opens connections to web ports
-80 and 443, never to private or internal addresses, and only accepts pages served from
-jsDelivr, the Amazon S3 copies or `CORS_ORIGINS`. Optional limits:
-`GOOP_WISP_PER_CLIENT` (open connections per visitor, default 8) and
+80 and 443, and never to private or internal addresses. Refused connections are logged. Optional limits:
+`GOOP_WISP_PER_CLIENT` (open connections per visitor, default 16) and
 `GOOP_WISP_MAX_CONNECTIONS` (total, default 300). Browsing traffic counts toward the
 gateway's Render bandwidth.

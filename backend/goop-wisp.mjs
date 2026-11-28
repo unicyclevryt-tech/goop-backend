@@ -18,28 +18,25 @@ Object.assign(wisp.options, {
 logging.set_level(logging.ERROR);
 export const wispOptions = wisp.options;
 
-const perClient = Number(process.env.GOOP_WISP_PER_CLIENT) || 8;
+const perClient = Number(process.env.GOOP_WISP_PER_CLIENT) || 16;
 const total = Number(process.env.GOOP_WISP_MAX_CONNECTIONS) || 300;
 const open = new Map();
 let openTotal = 0;
 
-// Goop's own pages: the jsDelivr link, the Amazon S3 copies, and anything in CORS_ORIGINS.
-function allowedOrigin(origin, origins) {
-  if (!origin) return false;
-  if (origins.includes('*') || origins.includes(origin)) return true;
-  return /^https:\/\/(cdn\.jsdelivr\.net|mathscholar\.s3(\.dualstack)?(\.[a-z0-9-]+)?\.amazonaws\.com)$/.test(origin);
-}
-
-function refuse(socket, status) {
+function refuse(req, socket, status, why) {
+  console.warn("Goop's Wisp refused a connection (" + why + ', origin ' + (req.headers.origin || 'none') + ').');
   socket.end('HTTP/1.1 ' + status + '\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
 }
 
-export function handleGoopWisp(req, socket, head, origins) {
-  // Only the exact path: anything else would switch the library to its raw socket mode.
-  if (req.url !== wispPath) return refuse(socket, '404 Not Found');
-  if (!allowedOrigin(req.headers.origin, origins)) return refuse(socket, '403 Forbidden');
+// Any page may connect: Goop's browser pages identify themselves in different ways, and a
+// site check would not stop other programs anyway. The limits above are what keep it safe.
+export function handleGoopWisp(req, socket, head) {
+  if (req.url.split('?')[0] !== wispPath) return refuse(req, socket, '404 Not Found', 'wrong path');
+  // The library switches to its raw socket mode for any other path, so pass the exact one.
+  req.url = wispPath;
   const client = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
-  if (openTotal >= total || (open.get(client) || 0) >= perClient) return refuse(socket, '429 Too Many Requests');
+  if (openTotal >= total) return refuse(req, socket, '503 Service Unavailable', 'server full');
+  if ((open.get(client) || 0) >= perClient) return refuse(req, socket, '429 Too Many Requests', 'too many from one visitor');
   openTotal++;
   open.set(client, (open.get(client) || 0) + 1);
   socket.once('close', () => {
