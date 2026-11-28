@@ -7,6 +7,7 @@ import { Readable } from 'node:stream';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { plays } from './plays.mjs';
+import { handleGoopWisp, wispPath } from './goop-wisp.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
 const webRoot=path.resolve(here,'../site');
@@ -143,6 +144,7 @@ const server=http.createServer(async(req,res)=>{
 });
 // A dedicated websocket relay for webblox, forwarded only to the configured Blox server.
 server.on('upgrade',(req,socket,head)=>{
+ if(req.url?.split('?')[0]===wispPath)return handleGoopWisp(req,socket,head,ORIGINS);
  if(!req.url?.startsWith('/wisp/'))return socket.destroy();
  const to=new URL(targets.blox),up=http.request({hostname:to.hostname,port:to.port||80,path:req.url,headers:req.headers});
  up.on('upgrade',(response,upSocket,upHead)=>{
