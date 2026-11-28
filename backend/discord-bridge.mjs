@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {clean} from './chat-policy.mjs';
+import {clean, isImage, maxImageBytes} from './chat-policy.mjs';
 import {all, one, run, trimMessages, withStore} from './chat-store.mjs';
 
 const snowflake = value => typeof value === 'string' && /^[1-9]\d{16,19}$/.test(value);
@@ -27,11 +27,47 @@ function senderLabel(author) {
   return 'Member (Discord)';
 }
 
-async function importText(config, msg) {
-  if (msg.channel_id !== config.channel || ![0,19].includes(msg.type) || msg.author?.bot ||
-      msg.webhook_id || msg.message_reference?.type === 1 || !snowflake(msg.author?.id) || !msg.content) return;
-  let text;
-  try { text=clean(msg.content,'message',1200); } catch (error) { if (error.status === 400) return; throw error; }
+const fromMember = (config, msg) => msg.channel_id === config.channel && [0,19].includes(msg.type) && !msg.author?.bot &&
+  !msg.webhook_id && msg.message_reference?.type !== 1 && snowflake(msg.author?.id);
+const discordImageHosts = new Set(['cdn.discordapp.com', 'media.discordapp.net']);
+// Download the first picture of a Discord message. Discord's media server resizes it to WebP,
+// so a phone photo arrives at a size Goop keeps. Animated GIFs stay GIFs when they are small enough.
+async function discordPicture(msg, request) {
+  const file = (msg.attachments || []).find(a => /^image\/(jpeg|png|webp|gif)$/.test(a?.content_type || ''));
+  if (!file) return null;
+  let base;
+  try { base = new URL(file.proxy_url || file.url); } catch { return null; }
+  if (base.protocol !== 'https:' || !discordImageHosts.has(base.hostname)) return null;
+  const tries = [];
+  if (file.content_type === 'image/gif' && file.size <= maxImageBytes) tries.push(new URL(base));
+  for (const width of [1280, 800, 512]) {
+    const url = new URL(base);
+    url.searchParams.set('format', 'webp');
+    if (file.width > width && file.height) {
+      url.searchParams.set('width', String(width));
+      url.searchParams.set('height', String(Math.max(1, Math.round(file.height * width / file.width))));
+    }
+    tries.push(url);
+  }
+  for (const url of tries) {
+    try {
+      const response = await request(url.href, {redirect:'error', signal:AbortSignal.timeout(15000)});
+      if (!response.ok) return null;
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (bytes.length > maxImageBytes) continue;
+      const type = (response.headers.get('content-type') || '').split(';')[0].trim();
+      return isImage(type, bytes) ? {type, data:bytes.toString('base64')} : null;
+    } catch { return null; }
+  }
+  return null;
+}
+
+async function importText(config, msg, picture=null) {
+  if (!fromMember(config, msg) || (!msg.content && !picture)) return;
+  let text='';
+  if (msg.content) {
+    try { text=clean(msg.content,'message',1200); } catch (error) { if (error.status === 400) return; throw error; }
+  }
   const room=await one(`SELECT r.kind,l.owner FROM rooms r LEFT JOIN channel_locks l ON l.room=r.id WHERE r.id=?`,config.room);
   if (room?.kind !== 'text' || room.owner) return;
   const uid='discord:'+msg.author.id, label=senderLabel(msg.author);
@@ -45,6 +81,7 @@ async function importText(config, msg) {
   if (!user) await run('INSERT INTO users(id,label) VALUES(?,?)',uid,label);
   const id='discord:'+msg.id;
   if (!await run('INSERT OR IGNORE INTO msgs VALUES(?,?,?,?,?,?,?)',id,config.room,uid,label,text,time,msg.id)) return;
+  if (picture) await run('INSERT INTO msg_images(message_id,type,data) VALUES(?,?,?)',id,picture.type,picture.data);
   const ref=msg.message_reference;
   const reply=msg.type===19 && (!ref?.channel_id || ref.channel_id===config.channel) && snowflake(ref?.message_id) ? ref.message_id : null;
   await run('INSERT INTO discord_links(goop_id,channel,discord_id,reply_to) VALUES(?,?,?,?)',id,config.channel,msg.id,reply);
@@ -111,10 +148,12 @@ export function discordRelay(config, request=fetch) {
     const messages=batch.filter(m=>snowflake(m?.id) && BigInt(m.id)>BigInt(last_id))
       .sort((a,b)=>BigInt(a.id)<BigInt(b.id)?-1:1);
     for(const message of messages) {
+      // Download a picture before the database step, so a slow download never holds it open.
+      const picture=fromMember(config,message) ? await discordPicture(message,request) : null;
       // Store each message and its cursor together, including intentionally skipped messages.
       await withStore(true,async()=>{
         if(BigInt((await cursor()).last_id)>=BigInt(message.id)) return;
-        await importText(config,message);
+        await importText(config,message,picture);
         await run('UPDATE discord_cursors SET last_id=? WHERE channel=? AND room=?',message.id,channel,room);
       });
     }

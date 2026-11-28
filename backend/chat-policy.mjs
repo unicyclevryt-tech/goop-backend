@@ -106,6 +106,15 @@ export function clean(value, kind, limit) {
     fail(400,'That name is reserved.');
   return s;
 }
+// Pictures in chat: the largest size kept, and a check of the file's first bytes for each type.
+export const maxImageBytes = 400000;
+const imageSignatures = {
+  'image/jpeg': b => b[0]===0xff && b[1]===0xd8 && b[2]===0xff,
+  'image/png': b => b.subarray(0,4).equals(Buffer.from([0x89,0x50,0x4e,0x47])),
+  'image/gif': b => b.subarray(0,4).toString('latin1')==='GIF8',
+  'image/webp': b => b.subarray(0,4).toString('latin1')==='RIFF' && b.subarray(8,12).toString('latin1')==='WEBP',
+};
+export const isImage = (type, bytes) => !!imageSignatures[type]?.(bytes);
 export function handle(value) {
   if (typeof value !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{2,23}$/.test(value)) fail(400,'Use a username of 3–24 letters, numbers, dashes or underscores.');
   return clean(value,'name',24);

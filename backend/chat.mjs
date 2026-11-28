@@ -2,7 +2,7 @@ import { invitation, playerRoute } from './player.mjs';
 import {randomBytes, randomUUID} from 'node:crypto';
 import {bridgeConfig, queueDiscordMessage} from './discord-bridge.mjs';
 import {one,all,run,withStore,trimMessages,dropOrphanImages} from './chat-store.mjs';
-import {clean, digest, equal, fail, handle, hashPassword, newPassword, permissions, rate, secret, staffRanks} from './chat-policy.mjs';
+import {clean, digest, equal, fail, handle, hashPassword, isImage, maxImageBytes, newPassword, permissions, rate, secret, staffRanks} from './chat-policy.mjs';
 import {beginCodeLogin, useContinuation, openVisit, connectVisit, hasVisit, closeVisit, endAccountVisits, currentlyAdmin} from './chat-visit.mjs';
 import {blocked, disconnect, voice} from './chat-voice.mjs';
 
@@ -47,16 +47,13 @@ async function hasPerm(u,perm){
   if((u.staff||0)>=5)return true;
   return !!await one(`SELECT 1 AS ok FROM role_perms p JOIN member_roles m ON m.role=p.role WHERE m.uid=? AND p.perm=?`,u.id,perm);
 }
-const maxImageBytes=400000;
 // A picture arrives as a data URL that the browser already shrank. Check its type by its first bytes.
 function parseImage(value){
   const m=typeof value==='string' && /^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
   if(!m)fail(400,'Send a JPEG, PNG, WebP or GIF image.');
   const bytes=Buffer.from(m[2],'base64');
   if(bytes.length>maxImageBytes)fail(413,'That image is too large. Try a smaller one.');
-  const magic={'image/jpeg':b=>b[0]===0xff&&b[1]===0xd8&&b[2]===0xff,'image/png':b=>b.subarray(0,4).equals(Buffer.from([0x89,0x50,0x4e,0x47])),
-    'image/gif':b=>b.subarray(0,4).toString('latin1')==='GIF8','image/webp':b=>b.subarray(0,4).toString('latin1')==='RIFF'&&b.subarray(8,12).toString('latin1')==='WEBP'};
-  if(!magic[m[1]](bytes))fail(400,'That file is not a valid image.');
+  if(!isImage(m[1],bytes))fail(400,'That file is not a valid image.');
   return {type:m[1],data:bytes.toString('base64')};
 }
 function validString(v,n=120){if(typeof v!=='string'||!v.length||v.length>n)fail(400,'Invalid input.');return v;}
