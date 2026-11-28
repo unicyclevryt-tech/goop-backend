@@ -57,11 +57,18 @@ export function discordRelay(config, request=fetch) {
   const {channel,room,token}=config;
   const startedAt=String((BigInt(Date.now())-epoch)<<22n);
   let initialized;
-  async function api(path, body) {
+  async function api(path, body, file) {
+    // A message with a picture goes as a form with the file attached; others as JSON.
+    let payload;
+    if (file) {
+      payload=new FormData();
+      payload.append('payload_json',JSON.stringify({...body,attachments:[{id:0,filename:file.name}]}));
+      payload.append('files[0]',new Blob([file.bytes],{type:file.type}),file.name);
+    }
     const response=await request('https://discord.com/api/v10/channels/'+channel+path,{
-      method:body?'POST':'GET', redirect:'error', signal:AbortSignal.timeout(12000),
-      headers:{Authorization:'Bot '+token,'Content-Type':'application/json'},
-      ...(body ? {body:JSON.stringify(body)} : {})
+      method:body?'POST':'GET', redirect:'error', signal:AbortSignal.timeout(file?30000:12000),
+      headers:{Authorization:'Bot '+token,...(file?{}:{'Content-Type':'application/json'})},
+      ...(body ? {body:file?payload:JSON.stringify(body)} : {})
     });
     if (!response.ok) {
       const detail=await response.json().catch(()=>({}));
@@ -115,21 +122,23 @@ export function discordRelay(config, request=fetch) {
   }
   async function push() {
     await ready();
-    const pending=await withStore(false,()=>all(`SELECT m.id,m.label,m.text,
+    const pending=await withStore(false,()=>all(`SELECT m.id,m.label,m.text,x.type AS imageType,x.data AS imageData,
       (SELECT group_concat(name,', ') FROM (SELECT r.name FROM member_roles mr JOIN roles r ON r.id=mr.role WHERE mr.uid=m.uid ORDER BY r.name)) AS roles
-      FROM discord_links l JOIN msgs m ON m.id=l.goop_id
+      FROM discord_links l JOIN msgs m ON m.id=l.goop_id LEFT JOIN msg_images x ON x.message_id=m.id
       JOIN rooms r ON r.id=m.room AND r.kind='text' WHERE l.channel=? AND m.room=? AND l.discord_id IS NULL
       ORDER BY m.time,m.rowid LIMIT 10`,channel,room));
     for(const msg of pending) {
       const body={
         // Goop chat roles appear in brackets after the name, like **amy** [Helpers]: hi
-        content:'**'+markdownName(msg.label)+'**'+(msg.roles?' ['+markdownName(msg.roles)+']':'')+': '+msg.text,
+        content:'**'+markdownName(msg.label)+'**'+(msg.roles?' ['+markdownName(msg.roles)+']':'')+(msg.text?': '+msg.text:''),
         allowed_mentions:{parse:[],replied_user:false},
         flags:4, // Suppress automatic link embeds.
         nonce:createHash('sha256').update(channel+'/'+msg.id).digest('hex').slice(0,24),enforce_nonce:true
       };
+      const file=msg.imageData ? {bytes:Buffer.from(msg.imageData,'base64'),type:msg.imageType,
+        name:'goop-image.'+({'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif'}[msg.imageType]||'png')} : null;
       let sent;
-      try { sent=await api('/messages',body); }
+      try { sent=await api('/messages',body,file); }
       catch(error) {
         if (![200000,240000].includes(error.code)) throw error;
         // Honor Discord's moderation decision and continue sending other accepted messages.

@@ -1,7 +1,7 @@
 import { invitation, playerRoute } from './player.mjs';
 import {randomBytes, randomUUID} from 'node:crypto';
 import {bridgeConfig, queueDiscordMessage} from './discord-bridge.mjs';
-import {one,all,run,withStore,trimMessages} from './chat-store.mjs';
+import {one,all,run,withStore,trimMessages,dropOrphanImages} from './chat-store.mjs';
 import {clean, digest, equal, fail, handle, hashPassword, newPassword, permissions, rate, secret, staffRanks} from './chat-policy.mjs';
 import {beginCodeLogin, useContinuation, openVisit, connectVisit, hasVisit, closeVisit, endAccountVisits, currentlyAdmin} from './chat-visit.mjs';
 import {blocked, disconnect, voice} from './chat-voice.mjs';
@@ -41,11 +41,29 @@ async function canPostIn(room,channel,u){
 }
 function requireAdmin(u){ if(!u.admin)fail(403,'Channel admin access is required.'); }
 function requirePerm(u,perm){ if(!permissions(u.staff||0)[perm])fail(403,'Your staff rank cannot do that.'); }
+// Permissions that roles can carry. Give someone a role with a permission to grant it.
+const memberPerms={images:'Send images'};
+async function hasPerm(u,perm){
+  if((u.staff||0)>=5)return true;
+  return !!await one(`SELECT 1 AS ok FROM role_perms p JOIN member_roles m ON m.role=p.role WHERE m.uid=? AND p.perm=?`,u.id,perm);
+}
+const maxImageBytes=400000;
+// A picture arrives as a data URL that the browser already shrank. Check its type by its first bytes.
+function parseImage(value){
+  const m=typeof value==='string' && /^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+  if(!m)fail(400,'Send a JPEG, PNG, WebP or GIF image.');
+  const bytes=Buffer.from(m[2],'base64');
+  if(bytes.length>maxImageBytes)fail(413,'That image is too large. Try a smaller one.');
+  const magic={'image/jpeg':b=>b[0]===0xff&&b[1]===0xd8&&b[2]===0xff,'image/png':b=>b.subarray(0,4).equals(Buffer.from([0x89,0x50,0x4e,0x47])),
+    'image/gif':b=>b.subarray(0,4).toString('latin1')==='GIF8','image/webp':b=>b.subarray(0,4).toString('latin1')==='RIFF'&&b.subarray(8,12).toString('latin1')==='WEBP'};
+  if(!magic[m[1]](bytes))fail(400,'That file is not a valid image.');
+  return {type:m[1],data:bytes.toString('base64')};
+}
 function validString(v,n=120){if(typeof v!=='string'||!v.length||v.length>n)fail(400,'Invalid input.');return v;}
-async function body(req){
+async function body(req,limit=26000){
   if(req.headers['content-type']?.split(';')[0]!=='application/json')fail(415,'Use JSON.');
   let bytes=0;const pieces=[];
-  for await(const chunk of req){bytes+=chunk.length;if(bytes>26000)fail(413,'Request too large.');pieces.push(chunk);}
+  for await(const chunk of req){bytes+=chunk.length;if(bytes>limit)fail(413,'Request too large.');pieces.push(chunk);}
   let obj;try{obj=JSON.parse(Buffer.concat(pieces).toString());}catch{}
   if(!obj||typeof obj!=='object'||Array.isArray(obj))fail(400,'Invalid request.');
   return obj;
@@ -129,13 +147,15 @@ async function messages(room,u,d){
       SELECT mr.uid,r.name FROM member_roles mr JOIN roles r ON r.id=mr.role
       WHERE mr.uid IN (SELECT DISTINCT uid FROM msgs WHERE room=?) ORDER BY mr.uid,r.name
     ), badges AS (SELECT uid,group_concat(name) AS names FROM author_roles GROUP BY uid)
-    SELECT m.id,m.uid,m.label,u.handle,m.text,m.time,b.names,i.invite,link.reply_to,original.label AS replyLabel,original.text AS replyText FROM msgs m LEFT JOIN game_invites i ON i.message_id=m.id
+    SELECT m.id,m.uid,m.label,u.handle,m.text,m.time,b.names,i.invite,link.reply_to,original.label AS replyLabel,original.text AS replyText,
+      EXISTS(SELECT 1 FROM msg_images x WHERE x.message_id=m.id) AS image FROM msgs m LEFT JOIN game_invites i ON i.message_id=m.id
     LEFT JOIN users u ON u.id=m.uid LEFT JOIN badges b ON b.uid=m.uid
     LEFT JOIN discord_links link ON link.goop_id=m.id
     LEFT JOIN discord_links parent ON parent.channel=link.channel AND parent.discord_id=link.reply_to
     LEFT JOIN msgs original ON original.id=parent.goop_id AND original.room=m.room
     WHERE m.room=? ORDER BY m.time,m.rowid`,room,room);
-    return {messages:rows.map(({names,invite,reply_to,replyLabel,replyText,...message})=>{
+    return {messages:rows.map(({names,invite,reply_to,replyLabel,replyText,image,...message})=>{
+      if(image)message.image=true;
       if(reply_to){
         const preview=replyText?.replace(/\s+/g,' ').slice(0,100);
         const prefix=replyLabel ? 'Reply to '+replyLabel+' (“'+preview+'”)' : 'Discord reply';
@@ -146,14 +166,23 @@ async function messages(room,u,d){
   }
   canSpeak(u);
   const card=d.invite ? invitation(d.invite) : null;
-  const text=clean(card?'Play '+card.name:d.text,'message',1200), nonce=validString(d.nonce,48);
+  let image=null;
+  if(d.image!==undefined && !card){
+    if(!await hasPerm(u,'images'))fail(403,'You need a role with the Send images permission.');
+    image=parseImage(d.image);
+  }
+  // A picture can be sent without a caption.
+  const text=image && (d.text===undefined || d.text==='') ? '' : clean(card?'Play '+card.name:d.text,'message',1200);
+  const nonce=validString(d.nonce,48);
   if(!/^[a-z0-9-]{20,48}$/i.test(nonce))fail(400,'Invalid message ID.');
   const previous=await one('SELECT id FROM msgs WHERE room=? AND uid=? AND nonce=?',room,u.id,nonce);
   if(previous)return previous;
   if(!await canPostIn(room,channel,u))fail(403,'This channel is read-only.');
   rate('send:'+u.id,20);
+  if(image)rate('image:'+u.id,10,600000);
   const id=randomUUID();
   await run('INSERT INTO msgs VALUES(?,?,?,?,?,?,?)',id,room,u.id,u.label,text,Date.now(),nonce);
+  if(image)await run('INSERT INTO msg_images(message_id,type,data) VALUES(?,?,?)',id,image.type,image.data);
   if(card)await run('INSERT INTO game_invites(message_id,invite) VALUES(?,?)',id,JSON.stringify(card));
   if(channel?.kind==='text')await queueDiscordMessage(room,id);
   await trimMessages(room);
@@ -235,7 +264,7 @@ async function moderateMember(u,d){
     const until=days ? Date.now()+days*day : null;
     await run('INSERT OR REPLACE INTO bans(uid,by_user,time,until) VALUES(?,?,?,?)',target.id,u.id,Date.now(),until);
     await run('DELETE FROM sessions WHERE uid=?',target.id);
-    if(d.purge===true)await run('DELETE FROM msgs WHERE uid=?',target.id);
+    if(d.purge===true){await run('DELETE FROM msgs WHERE uid=?',target.id);await dropOrphanImages();}
     disconnect(target.id);endAccountVisits(target.id);
     return {message:name+(days?' is banned for '+days+' day'+(days>1?'s':''):' is banned permanently')+(d.purge===true?' and their messages were deleted.':'.')};
   }
@@ -260,6 +289,7 @@ async function deleteMessage(u,d){
   if(!msg)fail(404,'Message unavailable.');
   if(msg.uid!==u.id && !permissions(u.staff||0).deleteAny)fail(403,'You can only delete your own messages.');
   await run('DELETE FROM msgs WHERE id=?',id);
+  await run('DELETE FROM msg_images WHERE message_id=?',id);
   await run('DELETE FROM reports WHERE message=?',id);
   return {};
 }
@@ -287,10 +317,24 @@ async function route(action,method,u,d,key) {
     if(action==='home')return withPosting(u,{user:publicUser(u,u.staff||0), rooms:await all(`SELECT r.id,CASE WHEN r.kind='text' AND r.id=? AND r.id<>'discord' THEN r.name || ' (Discord)' ELSE r.name END AS name,r.kind,l.owner AS lockOwner,p.handle AS lockHandle
       FROM rooms r LEFT JOIN channel_locks l ON l.room=r.id LEFT JOIN users p ON p.id=l.owner ORDER BY r.rowid`,bridgeConfig()?.room || ''),dms:await inbox(uid),
       myRoles:await all('SELECT r.name FROM member_roles m JOIN roles r ON r.id=m.role WHERE m.uid=? ORDER BY r.name',uid),
+      myPerms:(await Promise.all(Object.keys(memberPerms).map(async p=>await hasPerm(u,p)?p:null))).filter(Boolean),
       blocks:await all('SELECT u.id,u.handle FROM blocks b JOIN users u ON b.target=u.id WHERE b.owner=?',uid)});
     if(/^messages\/[\w-]+$/.test(action))return messages(action.slice(9),u);
     if(action==='reports'){requirePerm(u,'reports');return {reports:await all('SELECT * FROM reports ORDER BY time DESC LIMIT 100')};}
-    if(action==='roles'){requirePerm(u,'manage');return {roles:await all('SELECT id,name FROM roles ORDER BY name')};}
+    if(action==='roles'){
+      requirePerm(u,'manage');
+      const perms=await all('SELECT role,perm FROM role_perms');
+      const roles=(await all('SELECT id,name FROM roles ORDER BY name')).map(r=>({id:r.id,name:r.name,perms:perms.filter(p=>p.role===r.id).map(p=>p.perm)}));
+      return {roles,permissions:memberPerms};
+    }
+    if(/^image\/[\w:-]{1,80}$/.test(action)){
+      const msg=await one('SELECT room FROM msgs WHERE id=?',action.slice(6));
+      if(!msg)fail(404,'Image unavailable.');
+      await thread(msg.room,u);
+      const img=await one('SELECT type,data FROM msg_images WHERE message_id=?',action.slice(6));
+      if(!img)fail(404,'Image unavailable.');
+      return {src:'data:'+img.type+';base64,'+img.data};
+    }
     if(action==='moderation'){requirePerm(u,'timeout');return moderationList();}
     fail(404,'Chat endpoint not found.');
   }
@@ -309,6 +353,16 @@ async function route(action,method,u,d,key) {
   if(action==='delete-message')return deleteMessage(u,d);
   if(action==='moderate-member'){requireAdmin(u);return moderateMember(u,d);}
   if(action==='channel-settings'){requirePerm(u,'manage');canSpeak(u);return channelSettings(u,d);}
+  if(action==='role-perms'){
+    requirePerm(u,'manage');canSpeak(u);
+    const role=await one('SELECT id,name FROM roles WHERE id=?',validString(d.role));
+    if(!role)fail(404,'Role unavailable.');
+    const perms=Array.isArray(d.perms)?d.perms:[];
+    if(perms.some(p=>!Object.hasOwn(memberPerms,p)))fail(400,'Unknown permission.');
+    await run('DELETE FROM role_perms WHERE role=?',role.id);
+    for(const p of new Set(perms))await run('INSERT INTO role_perms(role,perm) VALUES(?,?)',role.id,p);
+    return {role:role.name,perms:[...new Set(perms)]};
+  }
   if(action==='room-lock' || action==='member-role' || action==='roles'){
     requirePerm(u,'manage');canSpeak(u);
     if(action==='room-lock')return setChannelLock(validString(d.room),u,d.locked);
@@ -361,6 +415,7 @@ async function route(action,method,u,d,key) {
       requirePerm(u,'deleteAny');
       if(r.message==='voice')fail(400,'Choose mute or dismiss for a voice report.');
       await run('DELETE FROM msgs WHERE id=?',r.message);
+      await run('DELETE FROM msg_images WHERE message_id=?',r.message);
     }else if(d.decision!=='dismiss')fail(400,'Unknown moderation action.');
     await run('DELETE FROM reports WHERE id=?',r.id);return {};
   }
@@ -395,7 +450,8 @@ export async function chat(req,res,pathname,origins){
     if(action==='visit-connection' && req.method==='GET'){
       return connectVisit(key,req.headers['x-goop-visit'],res);
     }
-    const data=req.method==='POST'?await body(req):null;
+    // Messages can carry a picture, so they may be larger.
+    const data=req.method==='POST'?await body(req,action.startsWith('messages/')?600000:26000):null;
     const write=req.method==='POST' && !action.startsWith('voice/');
     const result=await withStore(write,async()=>{
       const current=await one('SELECT u.* FROM sessions s JOIN users u ON u.id=s.uid WHERE s.hash=? AND s.expires>?',key,Date.now());

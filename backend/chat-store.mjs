@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS game_invites(message_id TEXT PRIMARY KEY REFERENCES m
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS bans(uid TEXT PRIMARY KEY, by_user TEXT, time INTEGER NOT NULL, until INTEGER);
 CREATE TABLE IF NOT EXISTS staff_rooms(room TEXT PRIMARY KEY REFERENCES rooms(id));
+CREATE TABLE IF NOT EXISTS role_perms(role TEXT NOT NULL REFERENCES roles(id), perm TEXT NOT NULL, PRIMARY KEY(role,perm));
+CREATE TABLE IF NOT EXISTS msg_images(message_id TEXT PRIMARY KEY REFERENCES msgs(id) ON DELETE CASCADE, type TEXT NOT NULL, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS channel_post_roles(room TEXT NOT NULL REFERENCES rooms(id), role TEXT NOT NULL REFERENCES roles(id), PRIMARY KEY(room,role));
 UPDATE users SET admin=0 WHERE admin<>0;
 `;
@@ -137,6 +139,9 @@ export const one=(q,...args)=>context.getStore().one(q,args);
 export const all=(q,...args)=>context.getStore().all(q,args);
 export const run=(q,...args)=>context.getStore().run(q,args);
 
-export const trimMessages = room => run(
-  'DELETE FROM msgs WHERE room=? AND rowid NOT IN(SELECT rowid FROM msgs WHERE room=? ORDER BY time DESC,rowid DESC LIMIT 150)', room,room
-);
+// Remove pictures whose message is gone (foreign-key cascades are not on in every database).
+export const dropOrphanImages = () => run('DELETE FROM msg_images WHERE message_id NOT IN (SELECT id FROM msgs)');
+export const trimMessages = async room => {
+  await run('DELETE FROM msgs WHERE room=? AND rowid NOT IN(SELECT rowid FROM msgs WHERE room=? ORDER BY time DESC,rowid DESC LIMIT 150)', room,room);
+  await dropOrphanImages();
+};

@@ -55,6 +55,9 @@ const variants = ['fk','fks','fking','fkin','fkn','fker','fkr','fked','fkd','fku
 const blocked = [...variants,'ass','dick','pussy','bastards','bitching','fucked','fucks','fck','stfu','stf u','wtf','shits','piss','douchebag','fuck','fucker','fucking','motherfucker','shit','bullshit','shitty','bitch','bitches','asshole','bastard','dickhead','cunt','whore','slut','nigger','nigga','faggot','fag','retard','kike','chink','spic','tranny','porn','pornhub','nudes','kys',...extra];
 const phrases = ['kill yourself','go kill yourself','send nudes','i will kill you','i am going to kill you','go die', ...extra.filter(s=>s.includes(' '))];
 const controls = /[\p{Cf}\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3\ufe0f\u0000-\u0008\u000b-\u001f\u007f]/u;
+// Messages may use emoji, including joined emoji (the zero-width joiner), but no other
+// invisible formatting characters, which could hide words from the filter.
+const messageControls = /[\u0000-\u0008\u000b-\u001f\u007f]|(?!\u200d)\p{Cf}/u;
 const swaps = {'0':'o','1':'i','3':'e','4':'a','5':'s','7':'t','8':'b','@':'a','$':'s','!':'i','а':'a','е':'e','о':'o','р':'p','с':'c','х':'x','і':'i','ѕ':'s','у':'y'};
 const fold = s => s.normalize('NFKD').toLowerCase().replace(/\p{M}/gu,'').replace(/[0134578@$!аеорсхіѕу]/gu, c=>swaps[c]);
 const squeeze = s => s.replace(/(.)\1+/g,'$1');
@@ -79,7 +82,7 @@ const badNameParts = ['fuck','bitch','nigg','fagg','asshole','porn','cunt',...ex
   .map(alphanumeric).filter(Boolean).map(term=>new RegExp(repeatedPattern(term)));
 export function clean(value, kind, limit) {
   const s = typeof value === 'string' ? value.trim() : '';
-  if (!s || s.length > limit || controls.test(s)) fail(400,'Use plain text within the character limit.');
+  if (!s || s.length > limit || (kind === 'message' ? messageControls : controls).test(s)) fail(400,'Use plain text within the character limit.');
   const folded = fold(s);
   const tokens = folded.match(/[a-z0-9]+/g) || [];
   // Check complete words and joined token runs (including spaced or punctuated spellings).
