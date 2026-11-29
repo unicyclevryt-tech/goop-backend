@@ -29,6 +29,12 @@ CREATE TABLE IF NOT EXISTS bans(uid TEXT PRIMARY KEY, by_user TEXT, time INTEGER
 CREATE TABLE IF NOT EXISTS staff_rooms(room TEXT PRIMARY KEY REFERENCES rooms(id));
 CREATE TABLE IF NOT EXISTS role_perms(role TEXT NOT NULL REFERENCES roles(id), perm TEXT NOT NULL, PRIMARY KEY(role,perm));
 CREATE TABLE IF NOT EXISTS msg_images(message_id TEXT PRIMARY KEY REFERENCES msgs(id) ON DELETE CASCADE, type TEXT NOT NULL, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS msg_replies(message_id TEXT PRIMARY KEY REFERENCES msgs(id) ON DELETE CASCADE, reply_to TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS reactions(message_id TEXT NOT NULL REFERENCES msgs(id) ON DELETE CASCADE, uid TEXT NOT NULL, emoji TEXT NOT NULL, PRIMARY KEY(message_id,uid,emoji));
+CREATE TABLE IF NOT EXISTS msg_edits(message_id TEXT PRIMARY KEY REFERENCES msgs(id) ON DELETE CASCADE, edited INTEGER NOT NULL, synced INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS channel_rules(room TEXT PRIMARY KEY REFERENCES rooms(id), slowmode INTEGER NOT NULL DEFAULT 0, links_need_perm INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS mod_log(id TEXT PRIMARY KEY, time INTEGER NOT NULL, actor TEXT, action TEXT NOT NULL, target TEXT, detail TEXT);
+CREATE INDEX IF NOT EXISTS mod_log_time ON mod_log(time);
 CREATE TABLE IF NOT EXISTS channel_post_roles(room TEXT NOT NULL REFERENCES rooms(id), role TEXT NOT NULL REFERENCES roles(id), PRIMARY KEY(room,role));
 UPDATE users SET admin=0 WHERE admin<>0;
 `;
@@ -140,7 +146,10 @@ export const all=(q,...args)=>context.getStore().all(q,args);
 export const run=(q,...args)=>context.getStore().run(q,args);
 
 // Remove pictures whose message is gone (foreign-key cascades are not on in every database).
-export const dropOrphanImages = () => run('DELETE FROM msg_images WHERE message_id NOT IN (SELECT id FROM msgs)');
+export const dropOrphanImages = async () => {
+  for (const table of ['msg_images','msg_replies','reactions','msg_edits'])
+    await run('DELETE FROM '+table+' WHERE message_id NOT IN (SELECT id FROM msgs)');
+};
 export const trimMessages = async room => {
   await run('DELETE FROM msgs WHERE room=? AND rowid NOT IN(SELECT rowid FROM msgs WHERE room=? ORDER BY time DESC,rowid DESC LIMIT 150)', room,room);
   await dropOrphanImages();

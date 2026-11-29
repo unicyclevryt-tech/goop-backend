@@ -42,7 +42,16 @@ async function canPostIn(room,channel,u){
 function requireAdmin(u){ if(!u.admin)fail(403,'Channel admin access is required.'); }
 function requirePerm(u,perm){ if(!permissions(u.staff||0)[perm])fail(403,'Your staff rank cannot do that.'); }
 // Permissions that roles can carry. Give someone a role with a permission to grant it.
-const memberPerms={images:'Send images'};
+const memberPerms={images:'Send images',links:'Post links',slowmode:'Skip slow mode'};
+const reactionEmoji=['👍','😂','❤️','😮','😢','🔥','🎉','👀'];
+const editWindow=5*60000;
+const slowmodeChoices=[0,5,10,30,60,300,900];
+// Something that looks like a link: a scheme, www., or a name ending in a common domain.
+const linkPattern=/https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|gg|io|xyz|me|co|app|dev|tv|be|ly|info|site|online|link)\b/i;
+async function logMod(u,action,target,detail=''){
+  await run('INSERT INTO mod_log(id,time,actor,action,target,detail) VALUES(?,?,?,?,?,?)',randomUUID(),Date.now(),u.id,action,target||null,String(detail).slice(0,300));
+  await run('DELETE FROM mod_log WHERE time<?',Date.now()-90*day);
+}
 async function hasPerm(u,perm){
   if((u.staff||0)>=5)return true;
   return !!await one(`SELECT 1 AS ok FROM role_perms p JOIN member_roles m ON m.role=p.role WHERE m.uid=? AND p.perm=?`,u.id,perm);
@@ -144,20 +153,27 @@ async function messages(room,u,d){
       SELECT mr.uid,r.name FROM member_roles mr JOIN roles r ON r.id=mr.role
       WHERE mr.uid IN (SELECT DISTINCT uid FROM msgs WHERE room=?) ORDER BY mr.uid,r.name
     ), badges AS (SELECT uid,group_concat(name) AS names FROM author_roles GROUP BY uid)
-    SELECT m.id,m.uid,m.label,u.handle,m.text,m.time,b.names,i.invite,link.reply_to,original.label AS replyLabel,original.text AS replyText,
+    SELECT m.id,m.uid,m.label,u.handle,m.text,m.time,b.names,i.invite,link.reply_to,original.id AS discordReplyId,original.label AS replyLabel,original.text AS replyText,
+      gr.reply_to AS goopReplyId,gt.label AS goopReplyLabel,gt.text AS goopReplyText,e.edited,
       EXISTS(SELECT 1 FROM msg_images x WHERE x.message_id=m.id) AS image FROM msgs m LEFT JOIN game_invites i ON i.message_id=m.id
+    LEFT JOIN msg_replies gr ON gr.message_id=m.id LEFT JOIN msgs gt ON gt.id=gr.reply_to
+    LEFT JOIN msg_edits e ON e.message_id=m.id
     LEFT JOIN users u ON u.id=m.uid LEFT JOIN badges b ON b.uid=m.uid
     LEFT JOIN discord_links link ON link.goop_id=m.id
     LEFT JOIN discord_links parent ON parent.channel=link.channel AND parent.discord_id=link.reply_to
     LEFT JOIN msgs original ON original.id=parent.goop_id AND original.room=m.room
     WHERE m.room=? ORDER BY m.time,m.rowid`,room,room);
-    return {messages:rows.map(({names,invite,reply_to,replyLabel,replyText,image,...message})=>{
+    const counts=await all(`SELECT message_id,emoji,count(*) AS n,max(uid=?) AS mine FROM reactions
+      WHERE message_id IN (SELECT id FROM msgs WHERE room=?) GROUP BY message_id,emoji`,u.id,room);
+    const preview=text=>String(text||'').replace(/\s+/g,' ').slice(0,100);
+    return {messages:rows.map(({names,invite,reply_to,discordReplyId,replyLabel,replyText,goopReplyId,goopReplyLabel,goopReplyText,edited,image,...message})=>{
       if(image)message.image=true;
-      if(reply_to){
-        const preview=replyText?.replace(/\s+/g,' ').slice(0,100);
-        const prefix=replyLabel ? 'Reply to '+replyLabel+' (“'+preview+'”)' : 'Discord reply';
-        message.text=prefix+' — '+message.text;
-      }
+      if(edited)message.edited=true;
+      // A reply made in Goop, or a Discord reply to a message Goop knows.
+      if(goopReplyId)message.replyTo=goopReplyLabel?{id:goopReplyId,label:goopReplyLabel,text:preview(goopReplyText)}:{id:goopReplyId,missing:true};
+      else if(reply_to)message.replyTo=discordReplyId?{id:discordReplyId,label:replyLabel,text:preview(replyText)}:{missing:true,label:'a Discord message'};
+      const mine=counts.filter(c=>c.message_id===message.id);
+      if(mine.length)message.reactions=reactionEmoji.flatMap(emoji=>{const c=mine.find(x=>x.emoji===emoji);return c?[{emoji,count:Number(c.n),mine:!!c.mine}]:[];});
       return {...message,...(invite?{invite:JSON.parse(invite)}:{}),roles:names?names.split(','):[]};
     })};
   }
@@ -175,11 +191,26 @@ async function messages(room,u,d){
   const previous=await one('SELECT id FROM msgs WHERE room=? AND uid=? AND nonce=?',room,u.id,nonce);
   if(previous)return previous;
   if(!await canPostIn(room,channel,u))fail(403,'This channel is read-only.');
+  const rules=await one('SELECT slowmode,links_need_perm FROM channel_rules WHERE room=?',room);
+  const staff=(u.staff||0)>=1;
+  if(rules?.links_need_perm && linkPattern.test(text) && !staff && !await hasPerm(u,'links'))
+    fail(403,'You need a role with the Post links permission to post links in this channel.');
+  if(rules?.slowmode>0 && !staff && !await hasPerm(u,'slowmode')){
+    const last=await one('SELECT max(time) AS t FROM msgs WHERE room=? AND uid=?',room,u.id);
+    const wait=last?.t ? rules.slowmode*1000-(Date.now()-last.t) : 0;
+    if(wait>0)fail(429,'Slow mode is on in this channel. You can send again in '+Math.ceil(wait/1000)+' seconds.');
+  }
+  let replyTo=null;
+  if(d.replyTo!==undefined){
+    replyTo=await one('SELECT id FROM msgs WHERE id=? AND room=?',validString(d.replyTo,80),room);
+    if(!replyTo)fail(404,'The message you replied to is gone.');
+  }
   rate('send:'+u.id,20);
   if(image)rate('image:'+u.id,10,600000);
   const id=randomUUID();
   await run('INSERT INTO msgs VALUES(?,?,?,?,?,?,?)',id,room,u.id,u.label,text,Date.now(),nonce);
   if(image)await run('INSERT INTO msg_images(message_id,type,data) VALUES(?,?,?)',id,image.type,image.data);
+  if(replyTo)await run('INSERT INTO msg_replies(message_id,reply_to) VALUES(?,?)',id,replyTo.id);
   if(card)await run('INSERT INTO game_invites(message_id,invite) VALUES(?,?)',id,JSON.stringify(card));
   if(channel?.kind==='text')await queueDiscordMessage(room,id);
   await trimMessages(room);
@@ -210,11 +241,14 @@ async function withPosting(u,home){
   const postRoles=await all('SELECT c.room,r.id,r.name FROM channel_post_roles c JOIN roles r ON r.id=c.role ORDER BY r.name');
   const mine=new Set((await all('SELECT role FROM member_roles WHERE uid=?',u.id)).map(r=>r.role));
   const staffOnly=new Set((await all('SELECT room FROM staff_rooms')).map(r=>r.room));
+  const rules=await all('SELECT room,slowmode,links_need_perm FROM channel_rules');
   const seeStaff=permissions(u.staff||0).modChannels;
   // Database rows can be read-only, so build plain objects.
   home.rooms=home.rooms.filter(room=>seeStaff || !staffOnly.has(room.id)).map(room=>{
     const roles=postRoles.filter(p=>p.room===room.id);
-    return {...room,staffOnly:staffOnly.has(room.id),postRoles:roles.map(({id,name})=>({id,name})),
+    const rule=rules.find(r=>r.room===room.id);
+    return {...room,staffOnly:staffOnly.has(room.id),slowmode:Number(rule?.slowmode||0),linksNeedPerm:!!rule?.links_need_perm,
+      postRoles:roles.map(({id,name})=>({id,name})),
       canPost:room.kind==='text' && (!room.lockOwner || (room.lockOwner===u.id && u.staff>=4) || roles.some(r=>mine.has(r.id)))};
   });
   return home;
@@ -227,6 +261,13 @@ async function memberTarget(d){
 const maxTimeout=40320; // 28 days, in minutes
 // Staff moderation of one account. Each action needs a rank (see permissions in chat-policy.mjs).
 async function moderateMember(u,d){
+  const result=await moderateMemberNow(u,d);
+  const target=await memberTarget(d);
+  const detail=d.action==='mute'?(d.minutes==='forever'?'permanent':d.minutes+' minutes'):d.action==='ban'?(d.days?d.days+' days':'permanent')+(d.purge?', messages deleted':''):'';
+  await logMod(u,d.action==='mute'?'timeout':d.action==='unmute'?'remove-timeout':d.action,target.id,detail);
+  return result;
+}
+async function moderateMemberNow(u,d){
   const target=await memberTarget(d);
   const name=target.handle ? '@'+target.handle : target.label;
   const perms=permissions(u.staff||0);
@@ -285,7 +326,9 @@ async function deleteMessage(u,d){
   const msg=await one('SELECT uid FROM msgs WHERE id=? AND room=?',id,room);
   if(!msg)fail(404,'Message unavailable.');
   if(msg.uid!==u.id && !permissions(u.staff||0).deleteAny)fail(403,'You can only delete your own messages.');
+  if(msg.uid!==u.id)await logMod(u,'delete-message',msg.uid,(await one('SELECT text FROM msgs WHERE id=?',id))?.text||'');
   await run('DELETE FROM msgs WHERE id=?',id);
+  await dropOrphanImages();
   await run('DELETE FROM msg_images WHERE message_id=?',id);
   await run('DELETE FROM reports WHERE message=?',id);
   return {};
@@ -305,6 +348,15 @@ async function channelSettings(u,d){
     if(!await one('SELECT 1 AS ok FROM roles WHERE id=?',role))fail(404,'Role unavailable.');
     await run('INSERT INTO channel_post_roles(room,role) VALUES(?,?)',room,role);
   }
+  if(d.slowmode!==undefined || d.linksNeedPerm!==undefined){
+    const current=await one('SELECT slowmode,links_need_perm FROM channel_rules WHERE room=?',room);
+    const slowmode=d.slowmode===undefined?Number(current?.slowmode||0):d.slowmode;
+    if(!slowmodeChoices.includes(slowmode))fail(400,'Choose a slow mode setting.');
+    const links=d.linksNeedPerm===undefined?!!current?.links_need_perm:d.linksNeedPerm===true;
+    await run('INSERT OR REPLACE INTO channel_rules(room,slowmode,links_need_perm) VALUES(?,?,?)',room,slowmode,links?1:0);
+  }
+  const name=(await one('SELECT name FROM rooms WHERE id=?',room))?.name||room;
+  await logMod(u,'channel-settings',null,'#'+name);
   return {};
 }
 async function route(action,method,u,d,key) {
@@ -333,6 +385,11 @@ async function route(action,method,u,d,key) {
       return {src:'data:'+img.type+';base64,'+img.data};
     }
     if(action==='moderation'){requirePerm(u,'timeout');return moderationList();}
+    if(action==='mod-log'){
+      requirePerm(u,'manage');
+      return {entries:await all(`SELECT l.time,l.action,l.detail,a.handle AS actorHandle,a.label AS actorLabel,t.handle AS targetHandle,t.label AS targetLabel
+        FROM mod_log l LEFT JOIN users a ON a.id=l.actor LEFT JOIN users t ON t.id=l.target ORDER BY l.time DESC LIMIT 200`)};
+    }
     fail(404,'Chat endpoint not found.');
   }
   if(action==='logout'){await run('DELETE FROM sessions WHERE hash=?',key);disconnect(uid,key);endAccountVisits(uid,key);return {};}
@@ -348,6 +405,31 @@ async function route(action,method,u,d,key) {
     return {id};
   }
   if(action==='delete-message')return deleteMessage(u,d);
+  if(action==='react'){
+    canSpeak(u);rate('react:'+uid,60);
+    const room=validString(d.room),id=validString(d.message,80),emoji=d.emoji;
+    if(!reactionEmoji.includes(emoji))fail(400,'Choose one of the reaction emoji.');
+    await thread(room,u);
+    if(!await one('SELECT 1 AS ok FROM msgs WHERE id=? AND room=?',id,room))fail(404,'Message unavailable.');
+    if(await run('DELETE FROM reactions WHERE message_id=? AND uid=? AND emoji=?',id,uid,emoji))return {reacted:false};
+    await run('INSERT INTO reactions(message_id,uid,emoji) VALUES(?,?,?)',id,uid,emoji);
+    return {reacted:true};
+  }
+  if(action==='edit-message'){
+    canSpeak(u);rate('edit:'+uid,30);
+    const room=validString(d.room),id=validString(d.message,80);
+    await thread(room,u);
+    const msg=await one(`SELECT m.uid,m.time,EXISTS(SELECT 1 FROM msg_images x WHERE x.message_id=m.id) AS image,
+      EXISTS(SELECT 1 FROM game_invites g WHERE g.message_id=m.id) AS invite FROM msgs m WHERE m.id=? AND m.room=?`,id,room);
+    if(!msg)fail(404,'Message unavailable.');
+    if(msg.uid!==uid)fail(403,'You can only edit your own messages.');
+    if(msg.invite)fail(400,'Game invites cannot be edited.');
+    if(Date.now()-msg.time>editWindow)fail(403,'Messages can only be edited for 5 minutes after sending.');
+    const text=msg.image && d.text==='' ? '' : clean(d.text,'message',1200);
+    await run('UPDATE msgs SET text=? WHERE id=?',text,id);
+    await run('INSERT OR REPLACE INTO msg_edits(message_id,edited,synced) VALUES(?,?,0)',id,Date.now());
+    return {};
+  }
   if(action==='moderate-member'){requireAdmin(u);return moderateMember(u,d);}
   if(action==='channel-settings'){requirePerm(u,'manage');canSpeak(u);return channelSettings(u,d);}
   if(action==='role-perms'){
@@ -358,12 +440,18 @@ async function route(action,method,u,d,key) {
     if(perms.some(p=>!Object.hasOwn(memberPerms,p)))fail(400,'Unknown permission.');
     await run('DELETE FROM role_perms WHERE role=?',role.id);
     for(const p of new Set(perms))await run('INSERT INTO role_perms(role,perm) VALUES(?,?)',role.id,p);
+    await logMod(u,'role-permissions',null,role.name+': '+([...new Set(perms)].map(p=>memberPerms[p]).join(', ')||'none'));
     return {role:role.name,perms:[...new Set(perms)]};
   }
   if(action==='room-lock' || action==='member-role' || action==='roles'){
     requirePerm(u,'manage');canSpeak(u);
     if(action==='room-lock')return setChannelLock(validString(d.room),u,d.locked);
-    if(action==='member-role')return changeMemberRole(d);
+    if(action==='member-role'){
+      const result=await changeMemberRole(d);
+      const member=await accountByName(result.handle);
+      await logMod(u,d.assigned?'role-given':'role-removed',member?.id,result.role);
+      return result;
+    }
     const name=clean(d.name,'role name',32),id=randomUUID();
     if(!await run('INSERT OR IGNORE INTO roles(id,name) VALUES(?,?)',id,name))fail(409,'That role name is already in use.');
     return {id,name};
@@ -411,9 +499,11 @@ async function route(action,method,u,d,key) {
     }else if(d.decision==='remove'){
       requirePerm(u,'deleteAny');
       if(r.message==='voice')fail(400,'Choose mute or dismiss for a voice report.');
+      await logMod(u,'report-remove-message',r.target,r.detail);
       await run('DELETE FROM msgs WHERE id=?',r.message);
       await run('DELETE FROM msg_images WHERE message_id=?',r.message);
-    }else if(d.decision!=='dismiss')fail(400,'Unknown moderation action.');
+    }else if(d.decision==='dismiss')await logMod(u,'report-dismissed',r.target,r.detail);
+    else fail(400,'Unknown moderation action.');
     await run('DELETE FROM reports WHERE id=?',r.id);return {};
   }
   fail(404,'Chat endpoint not found.');
