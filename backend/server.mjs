@@ -43,6 +43,11 @@ async function inspectUpstream(service){
  }catch(err){return {status:'unreachable',configuredHost:dest.host,checkedPath:probePaths[service],message:err.name==='AbortError'?'Timed out (possibly Render waking up)':err.message};}
  finally{clearTimeout(timer)}
 }
+const ghOwners=new Set((process.env.GOOP_GH_PROXY_OWNERS||'genizy,6xgungmaster,andreajnrcm4,co6cohad,comt7xc6,gn-math,oz-53-b,r3tq6l1,tty67hlt6jf6')
+  .toLowerCase().split(',').map(s=>s.trim()).filter(Boolean));
+const ghTypes={'.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.cjs':'text/javascript; charset=utf-8',
+  '.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.htm':'text/html; charset=utf-8','.json':'application/json; charset=utf-8',
+  '.wasm':'application/wasm','.svg':'image/svg+xml','.xml':'application/xml; charset=utf-8'};
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.wasm':'application/wasm'};
 function cors(req,res){const origin=req.headers.origin;if(origin && (ORIGINS.includes(origin)||ORIGINS.includes('*'))){res.setHeader('Access-Control-Allow-Origin',ORIGINS.includes('*')?'*':origin);res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Methods','GET,HEAD,OPTIONS');res.setHeader('Access-Control-Allow-Headers','Content-Type,Range');} }
 function apiOrigin(req){const proto=(req.headers['x-forwarded-proto']||'http').toString().split(',')[0];return `${proto}://${req.headers.host}`;}
@@ -120,6 +125,30 @@ const server=http.createServer(async(req,res)=>{
  if(pathname==='/goop-backend-config.json'){
   const root=apiOrigin(req);
   return reply(res,200,{moviesBase:`${root}/movies/`,musicBase:`${root}/music/`,mangaBase:`${root}/manga/`,bloxBase:targets.blox.startsWith('https://')?new URL('/',targets.blox).href:'',gameHost:'',notes:'Blox requires optional service and must launch as a top-level page'});
+ }
+ // Game files from GitHub accounts that jsDelivr refuses ("User ... is blocked"). Only these accounts,
+ // only scripts, styles, pages and data files, labelled so browsers run them. Goop sends other files
+ // (pictures, sounds, game data) straight to GitHub, so they do not use the gateway's bandwidth.
+ const gh=pathname.match(/^\/gh\/([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]{1,100})\/([A-Za-z0-9._-]{1,100})\/(.+)$/);
+ if(gh){
+   const [,owner,repo,ref,rest]=gh;
+   let file;try{file=decodeURIComponent(rest);}catch{return reply(res,400,{error:'Invalid path'});}
+   if(!ghOwners.has(owner.toLowerCase()))return reply(res,403,{error:'This account is not served here.'});
+   if(file.split('/').some(v=>v===''||v==='.'||v==='..')||file.includes('\\'))return reply(res,400,{error:'Unsafe path'});
+   const raw=`https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${file.split('/').map(encodeURIComponent).join('/')}`;
+   const type=ghTypes[path.extname(file).toLowerCase()];
+   // Pictures, sounds and other files (often linked from a relayed stylesheet) go straight to GitHub.
+   if(!type){res.writeHead(302,{Location:raw,'Cache-Control':'public, max-age=86400','Access-Control-Allow-Origin':'*'});res.end();return;}
+   try{
+     const r=await fetch(raw,{signal:AbortSignal.timeout(20000)});
+     if(!r.ok){res.writeHead(r.status===404?404:502);res.end();return;}
+     if(Number(r.headers.get('content-length')||0)>40e6){res.writeHead(413);res.end();return;}
+     const headers={'Content-Type':type,'Cache-Control':'public, max-age=86400','Access-Control-Allow-Origin':'*','X-Content-Type-Options':'nosniff'};
+     if(type.startsWith('text/html'))headers['Content-Security-Policy']='sandbox allow-scripts allow-forms allow-pointer-lock';
+     res.writeHead(200,headers);
+     if(r.body)Readable.fromWeb(r.body).on('error',()=>res.destroy()).pipe(res);else res.end();
+   }catch{reply(res,502,{error:'GitHub is unavailable.'});}
+   return;
  }
  // Fixed GitHub game collections. This is a content proxy, not an arbitrary URL proxy.
  const g=pathname.match(/^\/games\/(ugs|seraph|truffled|ckv)\/(.*)$/);
