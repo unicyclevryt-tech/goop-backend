@@ -1,0 +1,52 @@
+name: Uptime check
+
+# Every 3 hours, check that the Goop gateway (chat) answers and that Goop's Wisp accepts
+# connections. A failed run gets GitHub's usual failed-workflow email. To also get a message
+# in Discord, add a repository secret named DISCORD_ALERT_WEBHOOK with a Discord webhook URL
+# (Discord: channel settings > Integrations > Webhooks > New Webhook > Copy Webhook URL).
+# Each check wakes the gateway on Render's free plan, so keep this schedule infrequent.
+
+on:
+  schedule:
+    - cron: '17 */3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GATEWAY: https://goop-gateway2.onrender.com
+    steps:
+      - name: Check the gateway and Goop's Wisp
+        id: check
+        run: |
+          problems=""
+          # A sleeping free service takes about a minute to start, so allow a few tries.
+          ok=""
+          for attempt in 1 2 3 4; do
+            if curl -fsS --max-time 60 "$GATEWAY/health" >/dev/null; then ok=1; break; fi
+            sleep 20
+          done
+          [ -n "$ok" ] || problems="$problems The gateway (chat) did not answer at $GATEWAY/health."
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 --http1.1 \
+            -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+            -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Origin: https://cdn.jsdelivr.net' \
+            "$GATEWAY/goop-wisp/" || true)
+          [ "$code" = "101" ] || problems="$problems Goop's Wisp did not accept a connection (HTTP $code)."
+          echo "problems=$problems" >> "$GITHUB_OUTPUT"
+          if [ -n "$problems" ]; then echo "::error::$problems"; else echo "Gateway and Goop's Wisp are up."; fi
+      - name: Tell Discord
+        if: steps.check.outputs.problems != ''
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_ALERT_WEBHOOK }}
+          PROBLEMS: ${{ steps.check.outputs.problems }}
+        run: |
+          if [ -n "$WEBHOOK" ]; then
+            jq -n --arg c "⚠️ Goop uptime check:$PROBLEMS" '{content:$c,allowed_mentions:{parse:[]}}' |
+              curl -fsS -H 'Content-Type: application/json' -d @- "$WEBHOOK" || true
+          fi
+          exit 1
