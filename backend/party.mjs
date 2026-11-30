@@ -1,0 +1,61 @@
+// Watch parties: one person hosts a movie or episode, others follow along.
+//
+//   POST /api/party            body {"media":{...}}           -> {"id","hostKey"}
+//   POST /api/party/<id>       body {"hostKey","t","playing"} -> 204   (the host, every few seconds)
+//   GET  /api/party/<id>                                      -> {"media","t","playing","at"}
+//
+// Parties live only in memory: a gateway restart ends them, and they expire after 4 idle hours.
+import { randomBytes } from 'node:crypto';
+
+const parties = new Map();
+const IDLE = 4 * 3600000, MAX = 500;
+const id = () => randomBytes(6).toString('base64url');
+
+function send(res, status, data) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(data === undefined ? '' : JSON.stringify(data));
+}
+async function body(req) {
+  let size = 0; const parts = [];
+  for await (const part of req) { size += part.length; if (size > 2048) throw Object.assign(Error('Request too large.'), { status: 413 }); parts.push(part); }
+  try { const d = JSON.parse(Buffer.concat(parts).toString()); if (d && typeof d === 'object' && !Array.isArray(d)) return d; } catch {}
+  throw Object.assign(Error('Use JSON.'), { status: 400 });
+}
+// Only what a follower needs to open the same title: no free text beyond a short title.
+function cleanMedia(m) {
+  if (!m || typeof m !== 'object') return null;
+  const type = m.type === 'tv' ? 'tv' : m.type === 'movie' ? 'movie' : null;
+  const tmdb = Number(m.id), season = Number(m.season || 0), episode = Number(m.episode || 0);
+  if (!type || !Number.isSafeInteger(tmdb) || tmdb < 1) return null;
+  if (type === 'tv' && !(Number.isInteger(season) && season >= 0 && Number.isInteger(episode) && episode >= 1)) return null;
+  const title = typeof m.title === 'string' ? m.title.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 120) : '';
+  return { type, id: tmdb, ...(type === 'tv' ? { season, episode } : {}), title };
+}
+setInterval(() => { const now = Date.now(); for (const [k, p] of parties) if (now - p.touched > IDLE) parties.delete(k); }, 600000).unref();
+
+export async function party(req, res, pathname) {
+  try {
+    if (pathname === '/api/party' && req.method === 'POST') {
+      const media = cleanMedia((await body(req)).media);
+      if (!media) return send(res, 400, { error: 'Pick a movie or episode first.' });
+      if (parties.size >= MAX) return send(res, 503, { error: 'Too many watch parties right now. Try again later.' });
+      const party = { media, t: 0, playing: false, at: Date.now(), touched: Date.now(), hostKey: randomBytes(16).toString('hex') };
+      const key = id(); parties.set(key, party);
+      return send(res, 200, { id: key, hostKey: party.hostKey });
+    }
+    const m = pathname.match(/^\/api\/party\/([A-Za-z0-9_-]{8})$/);
+    const p = m && parties.get(m[1]);
+    if (!p) return send(res, 404, { error: 'This watch party has ended.' });
+    if (req.method === 'GET') { p.touched = Date.now(); return send(res, 200, { media: p.media, t: p.t, playing: p.playing, at: p.at }); }
+    if (req.method === 'POST') {
+      const d = await body(req);
+      if (d.hostKey !== p.hostKey) return send(res, 403, { error: 'Only the host controls the party.' });
+      if (typeof d.t !== 'number' || !Number.isFinite(d.t) || d.t < 0 || d.t > 86400) return send(res, 400, { error: 'Bad time.' });
+      const media = d.media ? cleanMedia(d.media) : null;
+      if (media) p.media = media;
+      Object.assign(p, { t: d.t, playing: d.playing === true, at: Date.now(), touched: Date.now() });
+      return send(res, 204);
+    }
+    return send(res, 405, { error: 'Method not allowed.' });
+  } catch (e) { send(res, e.status || 500, { error: e.status ? e.message : 'Watch party failed.' }); }
+}

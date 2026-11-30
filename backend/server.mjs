@@ -7,6 +7,7 @@ import { Readable } from 'node:stream';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { plays } from './plays.mjs';
+import { party } from './party.mjs';
 import { handleGoopWisp, wispPath } from './goop-wisp.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
@@ -53,6 +54,8 @@ function cors(req,res){const origin=req.headers.origin;if(origin && (ORIGINS.inc
 function apiOrigin(req){const proto=(req.headers['x-forwarded-proto']||'http').toString().split(',')[0];return `${proto}://${req.headers.host}`;}
 function reply(res,code,data){res.writeHead(code,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
 async function staticFile(p,res){const resolved=path.resolve(webRoot,p.replace(/^\/+/,''));if(!resolved.startsWith(webRoot+path.sep)) {res.writeHead(403);res.end();return;}try{let info=await stat(resolved);if(!info.isFile())throw new Error('not file');res.writeHead(200,{'Content-Type':types[path.extname(resolved)]||'application/octet-stream','Cache-Control':'no-cache'});res.end(await readFile(resolved));}catch{res.writeHead(404);res.end('Not found');}}
+// When each service last answered a visitor's request properly, or failed to. Shown on the status page.
+const seen={movies:{},music:{},manga:{},blox:{}};const startedAt=Date.now();
 function forward(req,res,service,rest){
  let dest=new URL(targets[service]);let requestPath=rest||'/';
  if(!requestPath.startsWith('/'))requestPath='/'+requestPath;
@@ -98,7 +101,8 @@ function forward(req,res,service,rest){
    r.pipe(res);
  });
  upstream.on('timeout',()=>upstream.destroy(new Error('Upstream timeout')));
- upstream.on('error',e=>{
+ upstream.on('response',r=>{if(seen[service])seen[service][r.statusCode>=500?'fail':'ok']=Date.now();});
+ upstream.on('error',e=>{if(seen[service])seen[service].fail=Date.now();
    if(!res.headersSent){res.writeHead(502,{'Content-Type':'application/json'});
       res.end(JSON.stringify({error:'Backend unavailable',service,detail:e.message}));}
    else res.destroy(e);
@@ -110,8 +114,17 @@ const server=http.createServer(async(req,res)=>{
  if(pathname.startsWith('/api/chat/'))return chat(req,res,pathname,ORIGINS);
  cors(req,res);if(req.method==='OPTIONS'){res.writeHead(204);res.end();return;}
  if (pathname.startsWith('/api/plays/')) return plays(req, res, pathname);
+ if (pathname==='/api/party'||pathname.startsWith('/api/party/')) return party(req, res, pathname);
  if(!['GET','HEAD'].includes(req.method)){res.writeHead(405);res.end('Read-only gateway');return;}
  if(pathname==='/health')return reply(res,200,{status:'ok',service:'goop-gateway'});
+ // What visitors have seen recently, without contacting (and so waking) any service.
+ if(pathname==='/api/public-status'){
+  const services=Object.fromEntries(['movies','music','manga','blox'].map(name=>{
+    const s=seen[name];const state=!s.ok&&!s.fail?'unknown':(s.ok||0)>=(s.fail||0)?'ok':'down';
+    return [name,{state,lastOk:s.ok||null,lastProblem:s.fail||null}];
+  }));
+  return reply(res,200,{gateway:'ok',since:startedAt,services});
+ }
  if(pathname==='/api/ready'){
   const service=new URL(req.url,'http://local').searchParams.get('service');
   if(!Object.hasOwn(targets,service||''))return reply(res,400,{error:'Unknown service'});

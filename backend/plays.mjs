@@ -2,7 +2,12 @@
 // Public play counter and trending list for the Goop home page.
 //
 //   POST /api/plays/hit        body {"source":"ugs","name":"Game name"}  -> 204
-//   GET  /api/plays/trending   -> {"days":7,"games":[{"source","name","plays"}]}
+//   GET  /api/plays/trending   -> {"days":7,"games":[{"source","name","plays","up","down"}]}
+//   POST /api/plays/rate       body {"source","name","voter","vote":1|-1|0}       -> {"up","down"}
+//   GET  /api/plays/rating?source=&name=&voter=                                  -> {"up","down","mine"}
+//   POST /api/plays/broken     body {"source","name","voter"}  (the game's file would not load)
+//   GET  /api/plays/hidden     -> {"games":[{"source","name"}]}  reported broken by 3+ visitors in 30 days
+// "voter" is a random ID the browser makes for itself, so one visitor counts once.
 //
 // The browser sends hits as text/plain so it can use sendBeacon without a CORS preflight.
 // Only counters are stored: game, day, count. No account or visitor details.
@@ -63,6 +68,8 @@ function ensure() {
   ready ||= withStore(true, async () => {
     await run('CREATE TABLE IF NOT EXISTS game_plays(source TEXT NOT NULL, name TEXT NOT NULL, day INTEGER NOT NULL, plays INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(source,name,day))');
     await run('CREATE INDEX IF NOT EXISTS game_plays_day ON game_plays(day)');
+    await run('CREATE TABLE IF NOT EXISTS game_votes(source TEXT NOT NULL, name TEXT NOT NULL, voter TEXT NOT NULL, vote INTEGER NOT NULL, day INTEGER NOT NULL, PRIMARY KEY(source,name,voter))');
+    await run('CREATE TABLE IF NOT EXISTS game_broken(source TEXT NOT NULL, name TEXT NOT NULL, voter TEXT NOT NULL, day INTEGER NOT NULL, PRIMARY KEY(source,name,voter))');
   }).catch(e => { ready = null; throw e; });
   return ready;
 }
@@ -91,17 +98,77 @@ async function hit(req, res) {
   res.end();
 }
 
+const validVoter = v => { if (typeof v !== 'string' || !/^[A-Za-z0-9_-]{8,40}$/.test(v)) fail(400, 'Not a valid visitor ID.'); return v; };
+async function counts(game) {
+  const r = await one('SELECT SUM(vote=1) AS up, SUM(vote=-1) AS down FROM game_votes WHERE source=? AND name=?', game.source, game.name);
+  return { up: Number(r?.up || 0), down: Number(r?.down || 0) };
+}
+async function rate_(req, res) {
+  rate('rate-ip:' + clientIp(req), 60, 600000);
+  const data = await readJson(req), game = validGame(data), voter = validVoter(data.voter);
+  if (![1, -1, 0].includes(data.vote)) fail(400, 'Vote 1, -1 or 0.');
+  await ensure();
+  let body;
+  await withStore(true, async () => {
+    if (data.vote === 0) await run('DELETE FROM game_votes WHERE source=? AND name=? AND voter=?', game.source, game.name, voter);
+    else await run('INSERT INTO game_votes(source,name,voter,vote,day) VALUES(?,?,?,?,?) ON CONFLICT(source,name,voter) DO UPDATE SET vote=excluded.vote,day=excluded.day',
+      game.source, game.name, voter, data.vote, today());
+    body = await counts(game);
+  });
+  cache.at = 0;
+  send(res, 200, body);
+}
+async function rating(req, res) {
+  const q = new URL(req.url, 'http://local').searchParams;
+  const game = validGame({ source: q.get('source'), name: q.get('name') });
+  await ensure();
+  let body;
+  await withStore(false, async () => {
+    body = await counts(game);
+    const voter = q.get('voter');
+    const mine = voter && /^[A-Za-z0-9_-]{8,40}$/.test(voter) ? await one('SELECT vote FROM game_votes WHERE source=? AND name=? AND voter=?', game.source, game.name, voter) : null;
+    body.mine = mine ? Number(mine.vote) : 0;
+  });
+  send(res, 200, body);
+}
+let hiddenCache = { at: 0, body: null };
+async function broken(req, res) {
+  rate('broken-ip:' + clientIp(req), 30, 600000);
+  const data = await readJson(req), game = validGame(data), voter = validVoter(data.voter);
+  await ensure();
+  await withStore(true, async () => {
+    await run('INSERT OR REPLACE INTO game_broken(source,name,voter,day) VALUES(?,?,?,?)', game.source, game.name, voter, today());
+    await run('DELETE FROM game_broken WHERE day<?', today() - KEEP_DAYS);
+  });
+  hiddenCache.at = 0;
+  res.writeHead(204); res.end();
+}
+async function hidden(res) {
+  if (hiddenCache.body && Date.now() - hiddenCache.at < 300000) return send(res, 200, hiddenCache.body);
+  await ensure();
+  let rows = [];
+  await withStore(false, async () => {
+    rows = await all('SELECT source,name FROM game_broken WHERE day>=? GROUP BY source,name HAVING count(*)>=3 LIMIT 2000', today() - KEEP_DAYS);
+  });
+  hiddenCache = { at: Date.now(), body: { games: rows.map(r => ({ source: r.source, name: r.name })) } };
+  send(res, 200, hiddenCache.body);
+}
+
 async function trending(res) {
   if (cache.body && Date.now() - cache.at < 60000) return send(res, 200, cache.body);
   await ensure();
   let rows = [];
   await withStore(false, async () => {
     rows = await all(
-      'SELECT source,name,SUM(plays) AS plays FROM game_plays WHERE day>=? GROUP BY source,name ORDER BY plays DESC, name LIMIT ?',
+      // Plays this week, nudged by ratings: each thumbs up counts as two plays, each thumbs down takes two away.
+      `SELECT p.source,p.name,SUM(p.plays) AS plays,
+        COALESCE((SELECT SUM(vote=1) FROM game_votes v WHERE v.source=p.source AND v.name=p.name),0) AS up,
+        COALESCE((SELECT SUM(vote=-1) FROM game_votes v WHERE v.source=p.source AND v.name=p.name),0) AS down
+       FROM game_plays p WHERE p.day>=? GROUP BY p.source,p.name ORDER BY SUM(p.plays)+2*(up-down) DESC, p.name LIMIT ?`,
       today() - (WINDOW_DAYS - 1), TOP
     );
   });
-  const body = { days: WINDOW_DAYS, games: rows.map(r => ({ source: r.source, name: r.name, plays: Number(r.plays) })) };
+  const body = { days: WINDOW_DAYS, games: rows.map(r => ({ source: r.source, name: r.name, plays: Number(r.plays), up: Number(r.up), down: Number(r.down) })) };
   if (body.games.length) cache = { at: Date.now(), body }; // empty lists are not cached, so the first plays show up straight away
   send(res, 200, body);
 }
@@ -113,6 +180,10 @@ export async function plays(req, res, pathname) {
       if (req.method !== 'GET' && req.method !== 'HEAD') fail(405, 'Method not allowed.');
       return await trending(res);
     }
+    if (action === 'rate') { if (req.method !== 'POST') fail(405, 'Method not allowed.'); return await rate_(req, res); }
+    if (action === 'rating') return await rating(req, res);
+    if (action === 'broken') { if (req.method !== 'POST') fail(405, 'Method not allowed.'); return await broken(req, res); }
+    if (action === 'hidden') return await hidden(res);
     if (action === 'hit') {
       if (req.method !== 'POST') fail(405, 'Method not allowed.');
       return await hit(req, res);

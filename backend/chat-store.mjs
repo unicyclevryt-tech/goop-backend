@@ -35,6 +35,11 @@ CREATE TABLE IF NOT EXISTS msg_edits(message_id TEXT PRIMARY KEY REFERENCES msgs
 CREATE TABLE IF NOT EXISTS channel_rules(room TEXT PRIMARY KEY REFERENCES rooms(id), slowmode INTEGER NOT NULL DEFAULT 0, links_need_perm INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS mod_log(id TEXT PRIMARY KEY, time INTEGER NOT NULL, actor TEXT, action TEXT NOT NULL, target TEXT, detail TEXT);
 CREATE INDEX IF NOT EXISTS mod_log_time ON mod_log(time);
+CREATE TABLE IF NOT EXISTS pins(message_id TEXT PRIMARY KEY REFERENCES msgs(id) ON DELETE CASCADE, room TEXT NOT NULL, by_user TEXT, time INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS polls(message_id TEXT PRIMARY KEY REFERENCES msgs(id) ON DELETE CASCADE, options TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS poll_votes(message_id TEXT NOT NULL, uid TEXT NOT NULL, choice INTEGER NOT NULL, PRIMARY KEY(message_id,uid));
+CREATE TABLE IF NOT EXISTS profiles(uid TEXT PRIMARY KEY, bio TEXT, joined INTEGER);
+CREATE TABLE IF NOT EXISTS room_reads(uid TEXT NOT NULL, room TEXT NOT NULL, seen INTEGER NOT NULL, PRIMARY KEY(uid,room));
 CREATE TABLE IF NOT EXISTS channel_post_roles(room TEXT NOT NULL REFERENCES rooms(id), role TEXT NOT NULL REFERENCES roles(id), PRIMARY KEY(room,role));
 UPDATE users SET admin=0 WHERE admin<>0;
 `;
@@ -147,7 +152,7 @@ export const run=(q,...args)=>context.getStore().run(q,args);
 
 // Remove pictures whose message is gone (foreign-key cascades are not on in every database).
 export const dropOrphanImages = async () => {
-  for (const table of ['msg_images','msg_replies','reactions','msg_edits'])
+  for (const table of ['msg_images','msg_replies','reactions','msg_edits','pins','polls','poll_votes'])
     await run('DELETE FROM '+table+' WHERE message_id NOT IN (SELECT id FROM msgs)');
 };
 export const trimMessages = async room => {

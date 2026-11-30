@@ -93,6 +93,7 @@ async function auth(action,d,ip){
     return withStore(true,async()=>{
       if(await accountByName(name))fail(409,'Choose another username.');
       await run('INSERT INTO users(id,handle,label,email,salt,hash,recovery) VALUES(?,?,?,?,?,?,?)',id,name,name,email||null,salt,pass,digest(recovery));
+      await run('INSERT OR IGNORE INTO profiles(uid,joined) VALUES(?,?)',id,Date.now());
       return {token:await issue(id),user:publicUser(await getUser(id)),recovery};
     });
   }
@@ -142,6 +143,12 @@ async function profile(u,d){
   rate('profile:'+u.id,10,600000);
   if(d.redeem)fail(400,'Invalid display name request.');
   canSpeak(u);
+  // A short bio shown on the profile card; an empty one clears it.
+  if(d.bio!==undefined){
+    const bio=d.bio===''?null:clean(d.bio,'message',200);
+    await run('INSERT INTO profiles(uid,bio) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET bio=excluded.bio',u.id,bio);
+    if(d.name===undefined)return {user:publicUser(u,u.staff||0)};
+  }
   const label=clean(d.name,'name',24);
   await run('UPDATE users SET label=? WHERE id=?',label,u.id);
   return {user:publicUser({...u,label},u.staff||0)};
@@ -155,7 +162,8 @@ async function messages(room,u,d){
     ), badges AS (SELECT uid,group_concat(name) AS names FROM author_roles GROUP BY uid)
     SELECT m.id,m.uid,m.label,u.handle,m.text,m.time,b.names,i.invite,link.reply_to,original.id AS discordReplyId,original.label AS replyLabel,original.text AS replyText,
       gr.reply_to AS goopReplyId,gt.label AS goopReplyLabel,gt.text AS goopReplyText,e.edited,
-      EXISTS(SELECT 1 FROM msg_images x WHERE x.message_id=m.id) AS image FROM msgs m LEFT JOIN game_invites i ON i.message_id=m.id
+      EXISTS(SELECT 1 FROM msg_images x WHERE x.message_id=m.id) AS image,EXISTS(SELECT 1 FROM pins pn WHERE pn.message_id=m.id) AS pinned
+      FROM msgs m LEFT JOIN game_invites i ON i.message_id=m.id
     LEFT JOIN msg_replies gr ON gr.message_id=m.id LEFT JOIN msgs gt ON gt.id=gr.reply_to
     LEFT JOIN msg_edits e ON e.message_id=m.id
     LEFT JOIN users u ON u.id=m.uid LEFT JOIN badges b ON b.uid=m.uid
@@ -166,8 +174,18 @@ async function messages(room,u,d){
     const counts=await all(`SELECT message_id,emoji,count(*) AS n,max(uid=?) AS mine FROM reactions
       WHERE message_id IN (SELECT id FROM msgs WHERE room=?) GROUP BY message_id,emoji`,u.id,room);
     const preview=text=>String(text||'').replace(/\s+/g,' ').slice(0,100);
-    return {messages:rows.map(({names,invite,reply_to,discordReplyId,replyLabel,replyText,goopReplyId,goopReplyLabel,goopReplyText,edited,image,...message})=>{
+    const polls=await all('SELECT message_id,options FROM polls WHERE message_id IN (SELECT id FROM msgs WHERE room=?)',room);
+    const votes=polls.length?await all(`SELECT message_id,choice,count(*) AS n,max(uid=?) AS mine FROM poll_votes
+      WHERE message_id IN (SELECT message_id FROM polls WHERE message_id IN (SELECT id FROM msgs WHERE room=?)) GROUP BY message_id,choice`,u.id,room):[];
+    return {messages:rows.map(({names,invite,reply_to,discordReplyId,replyLabel,replyText,goopReplyId,goopReplyLabel,goopReplyText,edited,image,pinned,...message})=>{
       if(image)message.image=true;
+      if(pinned)message.pinned=true;
+      const poll=polls.find(p=>p.message_id===message.id);
+      if(poll){
+        const options=JSON.parse(poll.options),mine=votes.find(v=>v.message_id===message.id&&v.mine);
+        message.poll={options:options.map((text,i)=>({text,votes:Number(votes.find(v=>v.message_id===message.id&&Number(v.choice)===i)?.n||0)})),
+          mine:mine?Number(mine.choice):null};
+      }
       if(edited)message.edited=true;
       // A reply made in Goop, or a Discord reply to a message Goop knows.
       if(goopReplyId)message.replyTo=goopReplyLabel?{id:goopReplyId,label:goopReplyLabel,text:preview(goopReplyText)}:{id:goopReplyId,missing:true};
@@ -179,6 +197,14 @@ async function messages(room,u,d){
   }
   canSpeak(u);
   const card=d.invite ? invitation(d.invite) : null;
+  // A poll: a question with 2 to 6 answers. Its text is the question.
+  let poll=null;
+  if(d.poll!==undefined && !card){
+    const options=Array.isArray(d.poll?.options)?d.poll.options.map(o=>typeof o==='string'?o.trim():'').filter(Boolean):[];
+    if(options.length<2||options.length>6)fail(400,'A poll needs 2 to 6 answers.');
+    poll={question:clean(d.poll.question,'message',200),options:options.map(o=>clean(o,'message',80))};
+    d={...d,text:'📊 '+poll.question};
+  }
   let image=null;
   if(d.image!==undefined && !card){
     if(!await hasPerm(u,'images'))fail(403,'You need a role with the Send images permission.');
@@ -211,6 +237,7 @@ async function messages(room,u,d){
   await run('INSERT INTO msgs VALUES(?,?,?,?,?,?,?)',id,room,u.id,u.label,text,Date.now(),nonce);
   if(image)await run('INSERT INTO msg_images(message_id,type,data) VALUES(?,?,?)',id,image.type,image.data);
   if(replyTo)await run('INSERT INTO msg_replies(message_id,reply_to) VALUES(?,?)',id,replyTo.id);
+  if(poll)await run('INSERT INTO polls(message_id,options) VALUES(?,?)',id,JSON.stringify(poll.options));
   if(card)await run('INSERT INTO game_invites(message_id,invite) VALUES(?,?)',id,JSON.stringify(card));
   if(channel?.kind==='text')await queueDiscordMessage(room,id);
   await trimMessages(room);
@@ -367,6 +394,9 @@ async function route(action,method,u,d,key) {
       FROM rooms r LEFT JOIN channel_locks l ON l.room=r.id LEFT JOIN users p ON p.id=l.owner ORDER BY r.rowid`,bridgeConfig()?.room || ''),dms:await inbox(uid),
       myRoles:await all('SELECT r.name FROM member_roles m JOIN roles r ON r.id=m.role WHERE m.uid=? ORDER BY r.name',uid),
       myPerms:(await Promise.all(Object.keys(memberPerms).map(async p=>await hasPerm(u,p)?p:null))).filter(Boolean),
+      // New messages from others since this account last looked at each channel (the last day, the first time).
+      unread:Object.fromEntries((await all(`SELECT m.room,count(*) AS n FROM msgs m LEFT JOIN room_reads r ON r.uid=? AND r.room=m.room
+        WHERE m.uid<>? AND m.time>COALESCE(r.seen,?) GROUP BY m.room`,uid,uid,Date.now()-day)).map(r=>[r.room,Math.min(99,Number(r.n))])),
       blocks:await all('SELECT u.id,u.handle FROM blocks b JOIN users u ON b.target=u.id WHERE b.owner=?',uid)});
     if(/^messages\/[\w-]+$/.test(action))return messages(action.slice(9),u);
     if(action==='reports'){requirePerm(u,'reports');return {reports:await all('SELECT * FROM reports ORDER BY time DESC LIMIT 100')};}
@@ -385,6 +415,18 @@ async function route(action,method,u,d,key) {
       return {src:'data:'+img.type+';base64,'+img.data};
     }
     if(action==='moderation'){requirePerm(u,'timeout');return moderationList();}
+    if(/^pins\/[\w-]+$/.test(action)){
+      const room=action.slice(5);await thread(room,u);
+      return {pins:await all(`SELECT m.id,m.label,m.text,m.time,p.time AS pinnedAt,b.handle AS pinnedBy FROM pins p JOIN msgs m ON m.id=p.message_id
+        LEFT JOIN users b ON b.id=p.by_user WHERE p.room=? ORDER BY p.time DESC`,room)};
+    }
+    if(/^profile\/[\w:-]{1,80}$/.test(action)){
+      const key=action.slice(8);
+      const who=await one('SELECT u.id,u.handle,u.label,p.bio,p.joined FROM users u LEFT JOIN profiles p ON p.uid=u.id WHERE u.id=? OR u.handle=?',key,key);
+      if(!who)fail(404,'No account has that name.');
+      const roles=(await all('SELECT r.name FROM member_roles m JOIN roles r ON r.id=m.role WHERE m.uid=? ORDER BY r.name',who.id)).map(r=>r.name);
+      return {id:who.id,handle:who.handle,label:who.label,bio:who.bio||'',joined:who.joined||null,roles,discord:String(who.id).startsWith('discord:')};
+    }
     if(action==='mod-log'){
       requirePerm(u,'manage');
       return {entries:await all(`SELECT l.time,l.action,l.detail,a.handle AS actorHandle,a.label AS actorLabel,t.handle AS targetHandle,t.label AS targetLabel
@@ -405,6 +447,34 @@ async function route(action,method,u,d,key) {
     return {id};
   }
   if(action==='delete-message')return deleteMessage(u,d);
+  if(action==='vote'){
+    canSpeak(u);rate('vote:'+uid,60);
+    const room=validString(d.room),id=validString(d.message,80);await thread(room,u);
+    const poll=await one('SELECT p.options FROM polls p JOIN msgs m ON m.id=p.message_id WHERE p.message_id=? AND m.room=?',id,room);
+    if(!poll)fail(404,'Poll unavailable.');
+    const choice=d.choice;
+    if(!Number.isInteger(choice)||choice<0||choice>=JSON.parse(poll.options).length)fail(400,'Choose one of the answers.');
+    // Voting for the same answer again takes the vote back.
+    if(await run('DELETE FROM poll_votes WHERE message_id=? AND uid=? AND choice=?',id,uid,choice))return {voted:null};
+    await run('INSERT INTO poll_votes(message_id,uid,choice) VALUES(?,?,?) ON CONFLICT(message_id,uid) DO UPDATE SET choice=excluded.choice',id,uid,choice);
+    return {voted:choice};
+  }
+  if(action==='pin'){
+    requirePerm(u,'kick');canSpeak(u);
+    const room=validString(d.room),id=validString(d.message,80);const channel=await thread(room,u);
+    if(channel?.kind!=='text')fail(400,'Messages can only be pinned in text channels.');
+    const msg=await one('SELECT uid,text FROM msgs WHERE id=? AND room=?',id,room);if(!msg)fail(404,'Message unavailable.');
+    if(d.pinned===false){await run('DELETE FROM pins WHERE message_id=?',id);await logMod(u,'unpin',msg.uid,msg.text);return {pinned:false};}
+    if((await one('SELECT count(*) AS n FROM pins WHERE room=?',room)).n>=25)fail(409,'A channel can have up to 25 pinned messages. Unpin one first.');
+    await run('INSERT OR IGNORE INTO pins(message_id,room,by_user,time) VALUES(?,?,?,?)',id,room,uid,Date.now());
+    await logMod(u,'pin',msg.uid,msg.text);
+    return {pinned:true};
+  }
+  if(action==='read'){
+    const room=validString(d.room);await thread(room,u);
+    await run('INSERT INTO room_reads(uid,room,seen) VALUES(?,?,?) ON CONFLICT(uid,room) DO UPDATE SET seen=max(seen,excluded.seen)',uid,room,Date.now());
+    return {};
+  }
   if(action==='react'){
     canSpeak(u);rate('react:'+uid,60);
     const room=validString(d.room),id=validString(d.message,80),emoji=d.emoji;
