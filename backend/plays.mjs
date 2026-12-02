@@ -7,13 +7,15 @@
 //   GET  /api/plays/rating?source=&name=&voter=                                  -> {"up","down","mine"}
 //   POST /api/plays/broken     body {"source","name","voter"}  (the game's file would not load)
 //   GET  /api/plays/top        -> {"games":[{"source","name","up","down"}]}  best rated, all time
+//   POST /api/plays/score      {board,name,score,voter} -> leaderboard   built-in game scores
+//   GET  /api/plays/scores?board=&voter=         -> {top:[{name,score}],mine}
 //   GET  /api/plays/hidden     -> {"games":[{"source","name"}]}  reported broken by 3+ visitors in 30 days
 // "voter" is a random ID the browser makes for itself, so one visitor counts once.
 //
 // The browser sends hits as text/plain so it can use sendBeacon without a CORS preflight.
 // Only counters are stored: game, day, count. No account or visitor details.
 import { withStore, one, all, run } from './chat-store.mjs';
-import { fail, rate } from './chat-policy.mjs';
+import { fail, rate, clean } from './chat-policy.mjs';
 
 const SOURCES = new Set(['offline', 'ugs', 'seraph', 'truffled', 'ckv', 'fourgames', 'multiplayer']);
 const DAY = 86400000;
@@ -70,6 +72,7 @@ function ensure() {
     await run('CREATE TABLE IF NOT EXISTS game_plays(source TEXT NOT NULL, name TEXT NOT NULL, day INTEGER NOT NULL, plays INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(source,name,day))');
     await run('CREATE INDEX IF NOT EXISTS game_plays_day ON game_plays(day)');
     await run('CREATE TABLE IF NOT EXISTS game_votes(source TEXT NOT NULL, name TEXT NOT NULL, voter TEXT NOT NULL, vote INTEGER NOT NULL, day INTEGER NOT NULL, PRIMARY KEY(source,name,voter))');
+    await run('CREATE TABLE IF NOT EXISTS game_scores(board TEXT NOT NULL, voter TEXT NOT NULL, name TEXT NOT NULL, score INTEGER NOT NULL, day INTEGER NOT NULL, PRIMARY KEY(board,voter))');
     await run('CREATE TABLE IF NOT EXISTS game_broken(source TEXT NOT NULL, name TEXT NOT NULL, voter TEXT NOT NULL, day INTEGER NOT NULL, PRIMARY KEY(source,name,voter))');
   }).catch(e => { ready = null; throw e; });
   return ready;
@@ -155,6 +158,39 @@ async function hidden(res) {
   send(res, 200, hiddenCache.body);
 }
 
+// Leaderboards for Goop's built-in games. Each visitor keeps their best score per board.
+// "lower" boards are times in seconds, where less is better.
+const BOARDS = { '2048': { max: 5000000 }, snake: { max: 400 }, flap: { max: 100000 }, word: { max: 100000 },
+  'mines-easy': { lower: true, min: 1, max: 99999 }, 'mines-medium': { lower: true, min: 5, max: 99999 },
+  'sudoku-easy': { lower: true, min: 20, max: 99999 }, 'sudoku-medium': { lower: true, min: 30, max: 99999 }, 'sudoku-hard': { lower: true, min: 40, max: 99999 } };
+async function submitScore(req, res) {
+  rate('scores-ip:' + clientIp(req), 20, 600000);
+  const d = await readJson(req), board = BOARDS[d.board];
+  if (!board || !Object.hasOwn(BOARDS, d.board)) fail(400, 'Unknown leaderboard.');
+  const score = Number(d.score), voter = String(d.voter || '');
+  if (!Number.isSafeInteger(score) || score < (board.min || 1) || score > board.max) fail(400, 'That score is not possible.');
+  if (!/^[A-Za-z0-9_-]{8,40}$/.test(voter)) fail(400, 'Missing visitor id.');
+  const name = clean(d.name, 'name', 20);
+  await ensure();
+  await withStore(true, async () => {
+    const better = board.lower ? 'excluded.score<game_scores.score' : 'excluded.score>game_scores.score';
+    await run(`INSERT INTO game_scores(board,voter,name,score,day) VALUES(?,?,?,?,?) ON CONFLICT(board,voter) DO UPDATE SET
+      name=excluded.name, score=CASE WHEN ${better} THEN excluded.score ELSE game_scores.score END, day=excluded.day`, d.board, voter, name, score, today());
+  });
+  return leaderboard(req, res, d.board, voter);
+}
+async function leaderboard(req, res, boardName, voter) {
+  const board = BOARDS[boardName];
+  if (!board || !Object.hasOwn(BOARDS, boardName)) fail(400, 'Unknown leaderboard.');
+  await ensure();
+  let rows = [], mine = null;
+  await withStore(false, async () => {
+    rows = await all(`SELECT name,score FROM game_scores WHERE board=? ORDER BY score ${board.lower ? 'ASC' : 'DESC'}, day LIMIT 10`, boardName);
+    if (voter && /^[A-Za-z0-9_-]{8,40}$/.test(voter)) mine = await one('SELECT name,score FROM game_scores WHERE board=? AND voter=?', boardName, voter);
+  });
+  send(res, 200, { board: boardName, lower: !!board.lower, top: rows.map(r => ({ name: r.name, score: Number(r.score) })), mine: mine ? { name: mine.name, score: Number(mine.score) } : null });
+}
+
 let topCache = { at: 0, body: null };
 // All-time best rated games: more thumbs up than down, by at least two people.
 async function top(res) {
@@ -201,6 +237,8 @@ export async function plays(req, res, pathname) {
     if (action === 'broken') { if (req.method !== 'POST') fail(405, 'Method not allowed.'); return await broken(req, res); }
     if (action === 'hidden') return await hidden(res);
     if (action === 'top') return await top(res);
+    if (action === 'score') { if (req.method !== 'POST') fail(405, 'Method not allowed.'); return await submitScore(req, res); }
+    if (action === 'scores') { const q = new URL(req.url, 'http://x').searchParams; return await leaderboard(req, res, q.get('board'), q.get('voter')); }
     if (action === 'hit') {
       if (req.method !== 'POST') fail(405, 'Method not allowed.');
       return await hit(req, res);
