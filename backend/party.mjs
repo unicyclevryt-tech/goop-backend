@@ -2,10 +2,15 @@
 //
 //   POST /api/party            body {"media":{...}}           -> {"id","hostKey"}
 //   POST /api/party/<id>       body {"hostKey","t","playing"} -> 204   (the host, every few seconds)
-//   GET  /api/party/<id>                                      -> {"media","t","playing","at"}
+//   GET  /api/party/<id>?after=N                              -> {"media","t","playing","at","messages","reactions","seq"}
+//   POST /api/party/<id>/say   body {"name","text"}           -> 204   party chat, through the chat word filter
+//   POST /api/party/<id>/react body {"emoji"}                  -> 204   floating reactions
 //
 // Parties live only in memory: a gateway restart ends them, and they expire after 4 idle hours.
 import { randomBytes } from 'node:crypto';
+import { clean, rate } from './chat-policy.mjs';
+
+const REACTIONS = ['😂','😮','😍','👏','🔥','😢','💀','👍'];
 
 const parties = new Map();
 const IDLE = 4 * 3600000, MAX = 500;
@@ -39,14 +44,37 @@ export async function party(req, res, pathname) {
       const media = cleanMedia((await body(req)).media);
       if (!media) return send(res, 400, { error: 'Pick a movie or episode first.' });
       if (parties.size >= MAX) return send(res, 503, { error: 'Too many watch parties right now. Try again later.' });
-      const party = { media, t: 0, playing: false, at: Date.now(), touched: Date.now(), hostKey: randomBytes(16).toString('hex') };
+      const party = { media, t: 0, playing: false, at: Date.now(), touched: Date.now(), hostKey: randomBytes(16).toString('hex'), messages: [], reactions: [], seq: 0 };
       const key = id(); parties.set(key, party);
       return send(res, 200, { id: key, hostKey: party.hostKey });
     }
-    const m = pathname.match(/^\/api\/party\/([A-Za-z0-9_-]{8})$/);
+    const m = pathname.match(/^\/api\/party\/([A-Za-z0-9_-]{8})(\/say|\/react)?$/);
     const p = m && parties.get(m[1]);
     if (!p) return send(res, 404, { error: 'This watch party has ended.' });
-    if (req.method === 'GET') { p.touched = Date.now(); return send(res, 200, { media: p.media, t: p.t, playing: p.playing, at: p.at }); }
+    const who = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
+    if (m[2] && req.method === 'POST') {
+      const d = await body(req);
+      if (m[2] === '/say') {
+        rate('party-say:' + who, 15);
+        const name = clean(d.name, 'name', 20), text = clean(d.text, 'message', 200);
+        p.messages.push({ seq: ++p.seq, name, text, time: Date.now() });
+        if (p.messages.length > 60) p.messages.shift();
+      } else {
+        rate('party-react:' + who, 40);
+        if (!REACTIONS.includes(d.emoji)) return send(res, 400, { error: 'Pick one of the reaction emoji.' });
+        p.reactions.push({ seq: ++p.seq, emoji: d.emoji, time: Date.now() });
+        if (p.reactions.length > 40) p.reactions.shift();
+      }
+      p.touched = Date.now();
+      return send(res, 204);
+    }
+    if (req.method === 'GET') {
+      p.touched = Date.now();
+      const after = Number(new URL(req.url, 'http://x').searchParams.get('after')) || 0, recent = Date.now() - 10000;
+      return send(res, 200, { media: p.media, t: p.t, playing: p.playing, at: p.at, seq: p.seq,
+        messages: p.messages.filter(x => x.seq > after), reactions: p.reactions.filter(x => x.seq > after && x.time > recent) });
+    }
+    if (m[2]) return send(res, 405, { error: 'Method not allowed.' });
     if (req.method === 'POST') {
       const d = await body(req);
       if (d.hostKey !== p.hostKey) return send(res, 403, { error: 'Only the host controls the party.' });
