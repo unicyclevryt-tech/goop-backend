@@ -1,5 +1,7 @@
-// Goop: Scramjet 2.0.67-alpha.1 controller worker.
-importScripts('/controller/controller.sw.js');
-self.addEventListener('fetch', event => {
-  if ($scramjetController.shouldRoute(event)) event.respondWith($scramjetController.route(event));
-});
+// Older versions of this page installed an offline cache. This version removes it, so visitors get the current Goop.
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', event => event.waitUntil((async () => {
+  for (const key of await caches.keys()) await caches.delete(key);
+  await self.registration.unregister();
+  for (const client of await self.clients.matchAll({ type: 'window' })) client.navigate(client.url);
+})()));
