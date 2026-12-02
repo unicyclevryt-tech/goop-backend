@@ -82,7 +82,7 @@ export async function roomExtras(room, uid, messages) {
     const ends = await all(`SELECT message_id,ends FROM poll_settings WHERE message_id IN (${pollIds.map(() => '?').join(',')})`, ...pollIds);
     for (const e of ends) { const m = messages.find(x => x.id === e.message_id); if (m) m.poll.ends = Number(e.ends); }
   }
-  return { typing: typers, seenBy, looks };
+  return { typing: typers, seenBy, looks, channel: await setting('look:' + room, null) };
 }
 
 // ---------- Profile extras: level, streak, badges, looks, friends' status ----------
@@ -276,6 +276,16 @@ export async function extrasPost(action, u, d, can, logMod) {
     await run("INSERT INTO site_settings(key,value) VALUES('automod',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(words));
     await logMod(u, 'automod', null, words.length + ' blocked words');
     return { words };
+  }
+  if (action === 'channel-look') {
+    if (!staff.manage) fail(403, 'Your staff rank cannot do that.');
+    const room = str(d.room, 80);
+    if (!await one("SELECT 1 FROM rooms WHERE id=? AND kind='text'", room)) fail(404, 'Pick a text channel.');
+    const color = d.color === null || d.color === '' ? null : /^#[0-9a-f]{6}$/i.test(d.color) ? d.color : fail(400, 'Pick a colour.');
+    const topic = d.topic ? clean(d.topic, 'message', 160) : '';
+    await run("INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", 'look:' + room, JSON.stringify({ color, topic }));
+    await logMod(u, 'channel-look', null, room + ' ' + (topic || ''));
+    return {};
   }
   if (action === 'user-slowmode') {
     if (!staff.timeout) fail(403, 'Your staff rank cannot do that.');
