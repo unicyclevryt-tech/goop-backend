@@ -1,0 +1,61 @@
+name: Daily chat backup
+
+# Once a day, copies the Goop Chat database (Turso) into an encrypted file kept for 30 days
+# under this workflow's runs (Actions > Daily chat backup > a run > Artifacts).
+#
+# Needs three repository secrets (Settings > Secrets and variables > Actions):
+#   TURSO_DATABASE_URL and TURSO_AUTH_TOKEN  - the same values as on Render's goop-gateway2
+#   BACKUP_PASSPHRASE                        - a long password you make up and keep safe
+# Without them the workflow does nothing. The file is encrypted because this repository is
+# public: anyone signed in to GitHub could otherwise download the chat's accounts and messages.
+#
+# To open a backup: download and unzip the artifact, then run
+#   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in goop-chat.json.gz.enc -out goop-chat.json.gz
+#   gunzip goop-chat.json.gz
+# and type the passphrase.
+
+on:
+  schedule:
+    - cron: '43 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check the secrets are set
+        id: ready
+        env:
+          URL: ${{ secrets.TURSO_DATABASE_URL }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -n "$URL" ] && [ -n "$PASS" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "Backup secrets are not set, so there is nothing to do."; fi
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.ok
+      - uses: actions/setup-node@v4
+        if: steps.ready.outputs.ok
+        with:
+          node-version: 22
+      - name: Copy the database
+        if: steps.ready.outputs.ok
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          npm ci --prefix backend --omit=dev --ignore-scripts --no-audit --no-fund
+          node backend/backup.mjs "$RUNNER_TEMP/goop-chat.json"
+          gzip -9 "$RUNNER_TEMP/goop-chat.json"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:BACKUP_PASSPHRASE \
+            -in "$RUNNER_TEMP/goop-chat.json.gz" -out "$RUNNER_TEMP/goop-chat.json.gz.enc"
+          rm "$RUNNER_TEMP/goop-chat.json.gz"
+      - uses: actions/upload-artifact@v4
+        if: steps.ready.outputs.ok
+        with:
+          name: goop-chat-backup
+          path: ${{ runner.temp }}/goop-chat.json.gz.enc
+          retention-days: 30

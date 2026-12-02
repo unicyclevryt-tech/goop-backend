@@ -1,0 +1,43 @@
+name: Tests
+
+# Starts the gateway with a throwaway local database and runs the chat, polls, pins, profiles,
+# ratings, watch party, leaderboard and staff tool tests against it. Runs on every push.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gateway:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: npm ci --prefix backend --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
+      - name: Syntax check
+        run: for f in backend/*.mjs; do node --check "$f"; done
+      - name: Start two gateways (one per test file)
+        env:
+          GOOP_CHAT_MOD_CODE: test-moderator-key-0123456789
+          GOOP_CHAT_CO_OWNER_CODE: test-co-owner-key-0123456789
+          CORS_ORIGINS: '*'
+          MOVIES_URL: http://127.0.0.1:9
+        run: |
+          PORT=4555 CHAT_DB_FILE=$RUNNER_TEMP/a.db node backend/server.mjs > $RUNNER_TEMP/a.log 2>&1 &
+          PORT=4556 CHAT_DB_FILE=$RUNNER_TEMP/b.db node backend/server.mjs > $RUNNER_TEMP/b.log 2>&1 &
+          for i in $(seq 30); do curl -sf localhost:4555/api/public-status >/dev/null && curl -sf localhost:4556/api/public-status >/dev/null && break; sleep 1; done
+      - name: Chat, ratings, parties and status
+        run: GOOP_TEST_URL=http://localhost:4555 node tests/features.mjs
+      - name: Profiles, friends, staff tools
+        run: GOOP_TEST_URL=http://localhost:4556 node tests/extras.mjs
+      - name: Gateway logs
+        if: failure()
+        run: tail -50 $RUNNER_TEMP/a.log $RUNNER_TEMP/b.log
