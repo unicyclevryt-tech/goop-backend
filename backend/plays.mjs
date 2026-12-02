@@ -6,6 +6,7 @@
 //   POST /api/plays/rate       body {"source","name","voter","vote":1|-1|0}       -> {"up","down"}
 //   GET  /api/plays/rating?source=&name=&voter=                                  -> {"up","down","mine"}
 //   POST /api/plays/broken     body {"source","name","voter"}  (the game's file would not load)
+//   GET  /api/plays/top        -> {"games":[{"source","name","up","down"}]}  best rated, all time
 //   GET  /api/plays/hidden     -> {"games":[{"source","name"}]}  reported broken by 3+ visitors in 30 days
 // "voter" is a random ID the browser makes for itself, so one visitor counts once.
 //
@@ -154,6 +155,21 @@ async function hidden(res) {
   send(res, 200, hiddenCache.body);
 }
 
+let topCache = { at: 0, body: null };
+// All-time best rated games: more thumbs up than down, by at least two people.
+async function top(res) {
+  if (topCache.body && Date.now() - topCache.at < 300000) return send(res, 200, topCache.body);
+  await ensure();
+  let rows = [];
+  await withStore(false, async () => {
+    rows = await all(`SELECT source,name,SUM(vote=1) AS up,SUM(vote=-1) AS down FROM game_votes GROUP BY source,name
+      HAVING count(*)>=2 AND SUM(vote)>0 ORDER BY SUM(vote) DESC, up DESC, name LIMIT ?`, TOP);
+  });
+  const body = { games: rows.map(r => ({ source: r.source, name: r.name, up: Number(r.up), down: Number(r.down) })) };
+  if (body.games.length) topCache = { at: Date.now(), body };
+  send(res, 200, body);
+}
+
 async function trending(res) {
   if (cache.body && Date.now() - cache.at < 60000) return send(res, 200, cache.body);
   await ensure();
@@ -184,6 +200,7 @@ export async function plays(req, res, pathname) {
     if (action === 'rating') return await rating(req, res);
     if (action === 'broken') { if (req.method !== 'POST') fail(405, 'Method not allowed.'); return await broken(req, res); }
     if (action === 'hidden') return await hidden(res);
+    if (action === 'top') return await top(res);
     if (action === 'hit') {
       if (req.method !== 'POST') fail(405, 'Method not allowed.');
       return await hit(req, res);
