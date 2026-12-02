@@ -1,3 +1,4 @@
+import { touch, beforeSend, afterSend, pollEnds, savePollEnd, pollOpen, roomExtras, profileExtras, extrasGet, extrasPost, publicInfo } from './chat-extras.mjs';
 import { invitation, playerRoute } from './player.mjs';
 import {randomBytes, randomUUID} from 'node:crypto';
 import {bridgeConfig, queueDiscordMessage} from './discord-bridge.mjs';
@@ -177,7 +178,7 @@ async function messages(room,u,d){
     const polls=await all('SELECT message_id,options FROM polls WHERE message_id IN (SELECT id FROM msgs WHERE room=?)',room);
     const votes=polls.length?await all(`SELECT message_id,choice,count(*) AS n,max(uid=?) AS mine FROM poll_votes
       WHERE message_id IN (SELECT message_id FROM polls WHERE message_id IN (SELECT id FROM msgs WHERE room=?)) GROUP BY message_id,choice`,u.id,room):[];
-    return {messages:rows.map(({names,invite,reply_to,discordReplyId,replyLabel,replyText,goopReplyId,goopReplyLabel,goopReplyText,edited,image,pinned,...message})=>{
+    const list=rows.map(({names,invite,reply_to,discordReplyId,replyLabel,replyText,goopReplyId,goopReplyLabel,goopReplyText,edited,image,pinned,...message})=>{
       if(image)message.image=true;
       if(pinned)message.pinned=true;
       const poll=polls.find(p=>p.message_id===message.id);
@@ -193,7 +194,8 @@ async function messages(room,u,d){
       const mine=counts.filter(c=>c.message_id===message.id);
       if(mine.length)message.reactions=reactionEmoji.flatMap(emoji=>{const c=mine.find(x=>x.emoji===emoji);return c?[{emoji,count:Number(c.n),mine:!!c.mine}]:[];});
       return {...message,...(invite?{invite:JSON.parse(invite)}:{}),roles:names?names.split(','):[]};
-    })};
+    });
+    return {messages:list,...await roomExtras(room,u.id,list)};
   }
   canSpeak(u);
   const card=d.invite ? invitation(d.invite) : null;
@@ -202,7 +204,7 @@ async function messages(room,u,d){
   if(d.poll!==undefined && !card){
     const options=Array.isArray(d.poll?.options)?d.poll.options.map(o=>typeof o==='string'?o.trim():'').filter(Boolean):[];
     if(options.length<2||options.length>6)fail(400,'A poll needs 2 to 6 answers.');
-    poll={question:clean(d.poll.question,'message',200),options:options.map(o=>clean(o,'message',80))};
+    poll={question:clean(d.poll.question,'message',200),options:options.map(o=>clean(o,'message',80)),ends:pollEnds(d)};
     d={...d,text:'📊 '+poll.question};
   }
   let image=null;
@@ -226,6 +228,7 @@ async function messages(room,u,d){
     const wait=last?.t ? rules.slowmode*1000-(Date.now()-last.t) : 0;
     if(wait>0)fail(429,'Slow mode is on in this channel. You can send again in '+Math.ceil(wait/1000)+' seconds.');
   }
+  await beforeSend(u,text,staff);
   let replyTo=null;
   if(d.replyTo!==undefined){
     replyTo=await one('SELECT id FROM msgs WHERE id=? AND room=?',validString(d.replyTo,80),room);
@@ -237,7 +240,8 @@ async function messages(room,u,d){
   await run('INSERT INTO msgs VALUES(?,?,?,?,?,?,?)',id,room,u.id,u.label,text,Date.now(),nonce);
   if(image)await run('INSERT INTO msg_images(message_id,type,data) VALUES(?,?,?)',id,image.type,image.data);
   if(replyTo)await run('INSERT INTO msg_replies(message_id,reply_to) VALUES(?,?)',id,replyTo.id);
-  if(poll)await run('INSERT INTO polls(message_id,options) VALUES(?,?)',id,JSON.stringify(poll.options));
+  if(poll){await run('INSERT INTO polls(message_id,options) VALUES(?,?)',id,JSON.stringify(poll.options));await savePollEnd(id,poll.ends);}
+  await afterSend(u,room);
   if(card)await run('INSERT INTO game_invites(message_id,invite) VALUES(?,?)',id,JSON.stringify(card));
   if(channel?.kind==='text')await queueDiscordMessage(room,id);
   await trimMessages(room);
@@ -387,7 +391,8 @@ async function channelSettings(u,d){
   return {};
 }
 async function route(action,method,u,d,key) {
-  const uid=u.id;
+  const uid=u.id;touch(u);
+  const memberCan=p=>hasPerm(u,p);
   if (['player-items','game-report','game-reports'].includes(action)) return playerRoute(action,method,u,d);
   if(method==='GET'){
     if(action==='home')return withPosting(u,{user:publicUser(u,u.staff||0), rooms:await all(`SELECT r.id,CASE WHEN r.kind='text' AND r.id=? AND r.id<>'discord' THEN r.name || ' (Discord)' ELSE r.name END AS name,r.kind,l.owner AS lockOwner,p.handle AS lockHandle
@@ -425,17 +430,19 @@ async function route(action,method,u,d,key) {
       const who=await one('SELECT u.id,u.handle,u.label,p.bio,p.joined FROM users u LEFT JOIN profiles p ON p.uid=u.id WHERE u.id=? OR u.handle=?',key,key);
       if(!who)fail(404,'No account has that name.');
       const roles=(await all('SELECT r.name FROM member_roles m JOIN roles r ON r.id=m.role WHERE m.uid=? ORDER BY r.name',who.id)).map(r=>r.name);
-      return {id:who.id,handle:who.handle,label:who.label,bio:who.bio||'',joined:who.joined||null,roles,discord:String(who.id).startsWith('discord:')};
+      return {id:who.id,handle:who.handle,label:who.label,bio:who.bio||'',joined:who.joined||null,roles,discord:String(who.id).startsWith('discord:'),...await profileExtras(who,uid)};
     }
     if(action==='mod-log'){
       requirePerm(u,'manage');
       return {entries:await all(`SELECT l.time,l.action,l.detail,a.handle AS actorHandle,a.label AS actorLabel,t.handle AS targetHandle,t.label AS targetLabel
         FROM mod_log l LEFT JOIN users a ON a.id=l.actor LEFT JOIN users t ON t.id=l.target ORDER BY l.time DESC LIMIT 200`)};
     }
+    const extra=await extrasGet(action,u,memberCan);if(extra!==undefined)return extra;
     fail(404,'Chat endpoint not found.');
   }
   if(action==='logout'){await run('DELETE FROM sessions WHERE hash=?',key);disconnect(uid,key);endAccountVisits(uid,key);return {};}
   if(action==='profile')return profile(u,d);
+  { const extra=await extrasPost(action,u,d,memberCan,logMod);if(extra!==undefined)return extra; }
   if(action==='rooms'){
     requirePerm(u,'manage');canSpeak(u);const name=clean(d.name,'channel name',32);
     if(!['text','voice'].includes(d.kind))fail(400,'Choose text or voice.');
@@ -452,6 +459,7 @@ async function route(action,method,u,d,key) {
     const room=validString(d.room),id=validString(d.message,80);await thread(room,u);
     const poll=await one('SELECT p.options FROM polls p JOIN msgs m ON m.id=p.message_id WHERE p.message_id=? AND m.room=?',id,room);
     if(!poll)fail(404,'Poll unavailable.');
+    await pollOpen(id);
     const choice=d.choice;
     if(!Number.isInteger(choice)||choice<0||choice>=JSON.parse(poll.options).length)fail(400,'Choose one of the answers.');
     // Voting for the same answer again takes the vote back.
@@ -600,6 +608,7 @@ export async function chat(req,res,pathname,origins){
       closeVisit(Buffer.concat(parts).toString());
       return reply(200,{});
     }
+    if(action==='public-info'&&req.method==='GET')return reply(200,await withStore(false,publicInfo));
     if(['signup','signin','recover'].includes(action)&&req.method==='POST')
       return reply(200,await auth(action,await body(req),req.socket.remoteAddress));
     if(!/^Bearer [0-9a-f]{64}$/.test(req.headers.authorization||''))fail(401,'Sign in to Goop Chat.');
