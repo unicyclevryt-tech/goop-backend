@@ -11,6 +11,7 @@ import { party } from './party.mjs';
 import { lookup } from 'node:dns/promises';
 import { track, trackSocket, isBlocked } from './usage.mjs';
 import { requestGame, setStatusInfo } from './community.mjs';
+import { duel } from './duel.mjs';
 import { handleGoopWisp, wispPath } from './goop-wisp.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
@@ -122,6 +123,7 @@ const server=http.createServer(async(req,res)=>{
  cors(req,res);if(req.method==='OPTIONS'){res.writeHead(204);res.end();return;}
  if (pathname.startsWith('/api/plays/')) return plays(req, res, pathname);
  if (pathname==='/api/party'||pathname.startsWith('/api/party/')) return party(req, res, pathname);
+ if (pathname==='/api/duel'||pathname.startsWith('/api/duel/')) return duel(req, res, pathname);
  // "Request a game" from the Games page. Plain text body, so browsers send it without a preflight.
  if (pathname==='/api/game-request' && req.method==='POST'){
   try{
