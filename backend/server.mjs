@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { plays } from './plays.mjs';
 import { party } from './party.mjs';
+import { lookup } from 'node:dns/promises';
 import { handleGoopWisp, wispPath } from './goop-wisp.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
@@ -125,6 +126,16 @@ const server=http.createServer(async(req,res)=>{
     return [name,{state,lastOk:s.ok||null,lastProblem:s.fail||null}];
   }));
   return reply(res,200,{gateway:'ok',since:startedAt,services});
+ }
+ // Caddy asks this before getting an HTTPS certificate for a new domain ("on-demand TLS").
+ // Only domains whose DNS points at this server are allowed, so nobody else can use it for theirs.
+ if(pathname==='/api/allow-domain'){
+  const domain=String(new URL(req.url,'http://local').searchParams.get('domain')||'').toLowerCase();
+  const own=String(process.env.GOOP_PUBLIC_IP||'').trim();
+  if(!own||!/^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/.test(domain))return reply(res,403,{ok:false});
+  let ok=false;
+  try{ok=(await lookup(domain,{all:true,family:4})).some(a=>a.address===own);}catch{}
+  return reply(res,ok?200:403,{ok});
  }
  if(pathname==='/api/ready'){
   const service=new URL(req.url,'http://local').searchParams.get('service');
