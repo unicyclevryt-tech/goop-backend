@@ -1,3 +1,4 @@
+import { alertStaff } from './staff-alerts.mjs';
 import { touch, beforeSend, afterSend, pollEnds, savePollEnd, pollOpen, roomExtras, profileExtras, extrasGet, extrasPost, publicInfo } from './chat-extras.mjs';
 import { invitation, playerRoute } from './player.mjs';
 import {randomBytes, randomUUID} from 'node:crypto';
@@ -565,7 +566,9 @@ async function route(action,method,u,d,key) {
       if(!msg)fail(404,'Message unavailable.');target=msg.uid;detail=msg.label+' · '+msg.text;
     }
     if(target===uid)fail(400,'Choose another participant.');
-    await run('INSERT OR IGNORE INTO reports VALUES(?,?,?,?,?,?)',randomUUID(),uid,target,detail,id,Date.now());return {};
+    const added=await run('INSERT OR IGNORE INTO reports VALUES(?,?,?,?,?,?)',randomUUID(),uid,target,detail,id,Date.now());
+    if(added)alertStaff('🚩 New report from @'+u.handle+': '+String(detail).slice(0,300));
+    return {};
   }
   if(action==='moderate'){
     requirePerm(u,'reports');const r=await one('SELECT * FROM reports WHERE id=?',validString(d.report));

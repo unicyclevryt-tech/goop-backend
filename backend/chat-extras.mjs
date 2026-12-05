@@ -2,6 +2,7 @@
 // custom emoji, announcements, rules, auto-mod words, per-member slow mode and poll end times.
 import { one, all, run } from './chat-store.mjs';
 import { fail, clean, rate, permissions, isImage } from './chat-policy.mjs';
+import { usageSummary, health, forgetBlockedCache } from './usage.mjs';
 
 const DAY = 86400000;
 const today = () => Math.floor(Date.now() / DAY);
@@ -168,6 +169,7 @@ export async function extrasGet(action, u, can) {
       announcements: await all('SELECT id,text,starts,ends FROM announcements WHERE ends>? ORDER BY starts', Date.now()),
       rules: await setting('rules', ''), automod: await setting('automod', []),
       canManage: !!permissions(u.staff || 0).manage,
+      ...await usageSummary(), health: await health(),
     };
   }
   return undefined;
@@ -286,6 +288,23 @@ export async function extrasPost(action, u, d, can, logMod) {
     await run("INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", 'look:' + room, JSON.stringify({ color, topic }));
     await logMod(u, 'channel-look', null, room + ' ' + (topic || ''));
     return {};
+  }
+  if (action === 'domain-block') {
+    if (!staff.manage) fail(403, 'Your staff rank cannot do that.');
+    const host = typeof d.host === 'string' && /^[a-z0-9.-]{1,253}$/i.test(d.host) ? d.host.toLowerCase() : fail(400, 'Invalid domain.');
+    const list = new Set(await setting('blocked-domains', []));
+    if (d.blocked === false) list.delete(host); else list.add(host);
+    await run("INSERT INTO site_settings(key,value) VALUES('blocked-domains',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify([...list].slice(0, 500)));
+    forgetBlockedCache();
+    await logMod(u, d.blocked === false ? 'domain-unblock' : 'domain-block', null, host);
+    return { blocked: d.blocked !== false };
+  }
+  if (action === 'restart-gateway') {
+    if (!staff.manage) fail(403, 'Your staff rank cannot do that.');
+    await logMod(u, 'restart-gateway', null, '');
+    // Docker starts the gateway again by itself (restart: unless-stopped). Chat is back in a few seconds.
+    setTimeout(() => process.kill(process.pid, 'SIGTERM'), 500);
+    return { restarting: true };
   }
   if (action === 'user-slowmode') {
     if (!staff.timeout) fail(403, 'Your staff rank cannot do that.');

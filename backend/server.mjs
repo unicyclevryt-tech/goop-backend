@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { plays } from './plays.mjs';
 import { party } from './party.mjs';
 import { lookup } from 'node:dns/promises';
+import { track, trackSocket, isBlocked } from './usage.mjs';
 import { handleGoopWisp, wispPath } from './goop-wisp.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
@@ -113,12 +114,20 @@ function forward(req,res,service,rest){
 }
 const server=http.createServer(async(req,res)=>{
  let pathname;try{pathname=new URL(req.url||'/', 'http://local').pathname;}catch{res.writeHead(400);res.end();return;}
+ // Staff can block a domain that points at this server (Staff dashboard > Domains).
+ if(pathname!=='/api/allow-domain' && await isBlocked(req.headers.host)){res.writeHead(403,{'Content-Type':'text/plain; charset=utf-8'});res.end('This domain is not allowed on this Goop server.');return;}
+ track(req,res,pathname);
  if(pathname.startsWith('/api/chat/'))return chat(req,res,pathname,ORIGINS);
  cors(req,res);if(req.method==='OPTIONS'){res.writeHead(204);res.end();return;}
  if (pathname.startsWith('/api/plays/')) return plays(req, res, pathname);
  if (pathname==='/api/party'||pathname.startsWith('/api/party/')) return party(req, res, pathname);
  if(!['GET','HEAD'].includes(req.method)){res.writeHead(405);res.end('Read-only gateway');return;}
  if(pathname==='/health')return reply(res,200,{status:'ok',service:'goop-gateway'});
+ // For Goop's "Use your own domain" page: the records that point a domain at this server.
+ if(pathname==='/api/server-info'){
+  const ip=String(process.env.GOOP_PUBLIC_IP||'').trim();
+  return reply(res,200,{ip:ip||null,cname:String(process.env.GOOP_CNAME_TARGET||'').trim()||(ip?ip.replace(/\./g,'-')+'.sslip.io':null)});
+ }
  // What visitors have seen recently, without contacting (and so waking) any service.
  if(pathname==='/api/public-status'){
   const services=Object.fromEntries(['movies','music','manga'].map(name=>{
@@ -132,7 +141,7 @@ const server=http.createServer(async(req,res)=>{
  if(pathname==='/api/allow-domain'){
   const domain=String(new URL(req.url,'http://local').searchParams.get('domain')||'').toLowerCase();
   const own=String(process.env.GOOP_PUBLIC_IP||'').trim();
-  if(!own||!/^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/.test(domain))return reply(res,403,{ok:false});
+  if(!own||!/^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/.test(domain)||await isBlocked(domain))return reply(res,403,{ok:false});
   let ok=false;
   try{ok=(await lookup(domain,{all:true,family:4})).some(a=>a.address===own);}catch{}
   return reply(res,ok?200:403,{ok});
@@ -198,7 +207,7 @@ const server=http.createServer(async(req,res)=>{
 });
 // A dedicated websocket relay for webblox, forwarded only to the configured Blox server.
 server.on('upgrade',(req,socket,head)=>{
- if(req.url?.split('?')[0]===wispPath)return handleGoopWisp(req,socket,head);
+ if(req.url?.split('?')[0]===wispPath){trackSocket('browser (Wisp)',req,socket);return handleGoopWisp(req,socket,head);}
  if(!req.url?.startsWith('/wisp/'))return socket.destroy();
  const to=new URL(targets.blox),up=http.request({hostname:to.hostname,port:to.port||80,path:req.url,headers:req.headers});
  up.on('upgrade',(response,upSocket,upHead)=>{
