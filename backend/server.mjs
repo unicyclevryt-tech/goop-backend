@@ -22,12 +22,13 @@ const targets={
   blox:process.env.BLOX_URL||'http://blox:8080',
 };
 
-// Render upstream URLs must be set to each service's full public HTTPS origin.
+// Each service's address: a public https:// origin, or an internal one like http://movies:3000.
 const probePaths={movies:'/api/sources',music:'/api/music/source',manga:'/healthz',blox:'/blox/'};
 async function inspectUpstream(service){
  const raw=targets[service];
- if(!raw || /^http:\/\/(?:movies|music|manga|blox):/.test(raw)){
-  return {status:'not_configured',message:`Set ${service.toUpperCase()}_URL to the service's https://...onrender.com address in Render Environment`};
+ // Internal addresses such as http://movies:3000 (Docker Compose on one server) are real services too.
+ if(!raw){
+  return {status:'not_configured',message:`Set ${service.toUpperCase()}_URL to the service's address`};
  }
  let dest;
  try{dest=new URL(raw);if(!['https:','http:'].includes(dest.protocol))throw Error('Invalid protocol');}
