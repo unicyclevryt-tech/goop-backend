@@ -11937,9 +11937,6 @@ function buildExtrasSettings(){
   sounds.onchange=()=>{try{localStorage.setItem('goop-chat-sounds',sounds.value)}catch{}};row('Chat sounds',sounds);
   const compact=document.createElement('input');compact.type='checkbox';compact.checked=!!extras.compact;
   compact.onchange=()=>{extras.compact=compact.checked;saveExtras();applyLook();};row('Compact mode (smaller spacing for small screens)',compact);
-  const adsOn=document.createElement('input');adsOn.type='checkbox';adsOn.checked=adsEnabled();
-  adsOn.onchange=()=>{try{localStorage.setItem('ads:enableAds',adsOn.checked?'yes':'no')}catch{}};
-  row('Support Goop with ads',adsOn,'Now and then a click opens a sponsor page in a new tab. This helps pay for Goop\u2019s server.');
   const listP=document.createElement('input');listP.type='checkbox';listP.checked=extras.listParties!==false;
   listP.onchange=()=>{extras.listParties=listP.checked;saveExtras();};row('List my watch parties in Goop Chat (🎬)',listP);
   const quality=document.createElement('select');quality.className='field';[['720','Data saver (up to 720p)'],['best','Best available']].forEach(([v,l])=>quality.add(new Option(l,v)));
@@ -12202,14 +12199,12 @@ function holiday(){
 
 // ================= Ads (optional, set on the server with GOOP_AD_LINK) =================
 // Based on x8rr/make-money: a click opens the sponsor link in a new tab, at most once every few minutes.
-function adsEnabled(){try{return (localStorage.getItem('ads:enableAds')||'yes')==='yes'}catch{return true}}
 void (async()=>{
   if(!playsBase())return;
   let ads=null;try{ads=(await (await fetch(playsBase()+'/api/server-info',{signal:AbortSignal.timeout(20000)})).json()).ads;}catch{}
   if(!ads||!/^https:\/\//.test(ads.link||''))return;
   const cooldown=Math.max(1,Number(ads.minutes)||2)*60000,LAST='ads:lastAdOpenAt';
   document.addEventListener('click',e=>{
-    if(!adsEnabled())return;
     const t=e.target;if(t&&(t.isContentEditable||t.closest?.('input,textarea,select,[contenteditable]')))return;   // not while typing
     const now=Date.now();let last=0;try{last=Number(localStorage.getItem(LAST)||0)}catch{}
     if(now-last<cooldown)return;
