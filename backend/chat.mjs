@@ -1,5 +1,5 @@
 import { alertStaff } from './staff-alerts.mjs';
-import { touch, beforeSend, afterSend, pollEnds, savePollEnd, pollOpen, roomExtras, profileExtras, extrasGet, extrasPost, publicInfo } from './chat-extras.mjs';
+import { touch, beforeSend, afterSend, pollEnds, savePollEnd, pollOpen, roomExtras, profileExtras, extrasGet, extrasPost, publicInfo, publicProfile, publicImage } from './chat-extras.mjs';
 import { invitation, playerRoute } from './player.mjs';
 import {randomBytes, randomUUID} from 'node:crypto';
 import {bridgeConfig, queueDiscordMessage} from './discord-bridge.mjs';
@@ -612,6 +612,8 @@ export async function chat(req,res,pathname,origins){
       return reply(200,{});
     }
     if(action==='public-info'&&req.method==='GET')return reply(200,await withStore(false,publicInfo));
+    if(/^public-profile\/[\w:-]{1,80}$/.test(action)&&req.method==='GET'){rate('public-profile:'+req.socket.remoteAddress,120);return reply(200,await withStore(false,()=>publicProfile(action.slice(15))));}
+    if(/^public-image\/(avatar|banner)\/[\w:-]{1,80}$/.test(action)&&req.method==='GET'){const [,kind,uid]=action.split('/');return reply(200,await withStore(false,()=>publicImage(kind,uid)));}
     if(['signup','signin','recover'].includes(action)&&req.method==='POST')
       return reply(200,await auth(action,await body(req),req.socket.remoteAddress));
     if(!/^Bearer [0-9a-f]{64}$/.test(req.headers.authorization||''))fail(401,'Sign in to Goop Chat.');

@@ -25,6 +25,14 @@ export function touch(u) {
   p.at = Date.now(); presence.set(u.id, p);
 }
 const online = uid => Date.now() - (presence.get(uid)?.at || 0) < 2 * 60000;
+// What others see: invisible looks offline; idle and do-not-disturb show as chosen while online.
+const PRESENCES = ['online', 'idle', 'dnd', 'invisible'];
+async function shownPresence(uid) {
+  if (!online(uid)) return 'offline';
+  const x = await one('SELECT presence FROM profile_extra WHERE uid=?', uid);
+  const p = x?.presence || 'online';
+  return p === 'invisible' ? 'offline' : p;
+}
 const playingNow = uid => { const p = presence.get(uid); return p?.playing && Date.now() - p.playingAt < 15 * 60000 ? p.playing : null; };
 
 // ---------- Called around sending a message ----------
@@ -111,8 +119,12 @@ export async function profileExtras(target, viewer) {
   const friends = await one("SELECT count(*) AS n FROM friends WHERE status='friends' AND (a=? OR b=?)", target.id, target.id);
   if (Number(friends.n) >= 5) badges.push('🤝 Friendly');
   const rel = viewer && viewer !== target.id ? await one('SELECT a,status FROM friends WHERE (a=? AND b=?) OR (a=? AND b=?)', viewer, target.id, target.id, viewer) : null;
+  const x = await one('SELECT pronouns,status_text,status_emoji,presence,banner_color,banner_type FROM profile_extra WHERE uid=?', target.id) || {};
+  const shown = await shownPresence(target.id);
   return {
-    ...s, badges, online: online(target.id), playing: playingNow(target.id),
+    pronouns: x.pronouns || '', status: x.status_text || x.status_emoji ? { text: x.status_text || '', emoji: x.status_emoji || '' } : null,
+    presence: shown, bannerColor: x.banner_color || null, bannerPicture: !!x.banner_type,
+    ...s, badges, online: shown !== 'offline', playing: shown === 'offline' ? null : playingNow(target.id),
     look: { color: look.color || null, emoji: look.emoji || null, banner: look.banner || 'none', picture: !!look.avatar_type },
     favGames: look.fav_games ? JSON.parse(look.fav_games) : [],
     friend: !rel ? 'none' : rel.status === 'friends' ? 'friends' : rel.a === viewer ? 'sent' : 'received',
@@ -124,7 +136,8 @@ export async function extrasGet(action, u, can) {
   if (action === 'friends') {
     const rows = await all(`SELECT f.a,f.b,f.status,u.id,u.handle,u.label FROM friends f JOIN users u ON u.id=CASE WHEN f.a=? THEN f.b ELSE f.a END
       WHERE f.a=? OR f.b=? ORDER BY u.handle`, u.id, u.id, u.id);
-    const person = r => ({ id: r.id, handle: r.handle, label: r.label, online: online(r.id), playing: playingNow(r.id) });
+    const shown = {}; for (const r of rows) shown[r.id] = await shownPresence(r.id);
+    const person = r => ({ id: r.id, handle: r.handle, label: r.label, presence: shown[r.id], online: shown[r.id] !== 'offline', playing: shown[r.id] === 'offline' ? null : playingNow(r.id) });
     return {
       friends: rows.filter(r => r.status === 'friends').map(person),
       incoming: rows.filter(r => r.status === 'pending' && r.b === u.id).map(person),
@@ -152,7 +165,9 @@ export async function extrasGet(action, u, can) {
   if (action === 'my-style') {
     const s = await one('SELECT color,emoji,banner,fav_games,recent_games,avatar_type FROM profile_style WHERE uid=?', u.id) || {};
     return { color: s.color || null, emoji: s.emoji || null, banner: s.banner || 'none', picture: !!s.avatar_type,
-      favGames: s.fav_games ? JSON.parse(s.fav_games) : [], recentGames: s.recent_games ? JSON.parse(s.recent_games) : [], canPicture: !!(await can('images')) || (u.staff || 0) >= 1 };
+      favGames: s.fav_games ? JSON.parse(s.fav_games) : [], recentGames: s.recent_games ? JSON.parse(s.recent_games) : [], canPicture: !!(await can('images')) || (u.staff || 0) >= 1,
+      ...await (async () => { const x = await one('SELECT pronouns,status_text,status_emoji,presence,banner_color,banner_type FROM profile_extra WHERE uid=?', u.id) || {};
+        return { pronouns: x.pronouns || '', statusText: x.status_text || '', statusEmoji: x.status_emoji || '', presence: x.presence || 'online', bannerColor: x.banner_color || null, bannerPicture: !!x.banner_type }; })() };
   }
   if (action === 'dashboard') {
     if (!permissions(u.staff || 0).reports) fail(403, 'Your staff rank cannot do that.');
@@ -234,6 +249,27 @@ export async function extrasPost(action, u, d, can, logMod) {
         set.avatar_type = m[1]; set.avatar_data = m[2];
       }
     }
+    // Discord-style extras: pronouns, custom status, presence and banner.
+    const extra = {};
+    if (d.pronouns !== undefined) extra.pronouns = d.pronouns === '' ? null : clean(d.pronouns, 'message', 40);
+    if (d.statusText !== undefined) extra.status_text = d.statusText === '' ? null : clean(d.statusText, 'message', 80);
+    if (d.statusEmoji !== undefined) extra.status_emoji = d.statusEmoji === '' || d.statusEmoji === null ? null : (typeof d.statusEmoji === 'string' && EMOJI.test(d.statusEmoji) ? d.statusEmoji : fail(400, 'Pick one emoji for your status.'));
+    if (d.presence !== undefined) extra.presence = PRESENCES.includes(d.presence) ? d.presence : fail(400, 'Pick online, idle, do not disturb or invisible.');
+    if (d.bannerColor !== undefined) extra.banner_color = d.bannerColor === null || d.bannerColor === '' ? null : (/^#[0-9a-f]{6}$/i.test(d.bannerColor) ? d.bannerColor : fail(400, 'Pick a banner colour.'));
+    if (d.bannerPicture !== undefined) {
+      if (d.bannerPicture === null) { extra.banner_type = null; extra.banner_data = null; }
+      else {
+        if (!(await can('images')) && !((u.staff || 0) >= 1)) fail(403, 'Banner pictures need a role with the Send images permission. Pick a colour instead.');
+        const m = typeof d.bannerPicture === 'string' && d.bannerPicture.match(/^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]{20,})$/);
+        if (!m) fail(400, 'Use a PNG, JPEG, WebP or GIF picture.');
+        const bytes = Buffer.from(m[2], 'base64');
+        if (bytes.length > 150000 || !isImage(m[1], bytes)) fail(400, 'Use a smaller banner picture (under 150 KB).');
+        extra.banner_type = m[1]; extra.banner_data = m[2];
+      }
+    }
+    const extraCols = Object.keys(extra);
+    if (extraCols.length) await run(`INSERT INTO profile_extra(uid,${extraCols.join(',')}) VALUES(?,${extraCols.map(() => '?').join(',')})
+      ON CONFLICT(uid) DO UPDATE SET ${extraCols.map(c => c + '=excluded.' + c).join(',')}`, u.id, ...extraCols.map(c => extra[c]));
     const cols = Object.keys(set);
     if (cols.length) await run(`INSERT INTO profile_style(uid,${cols.join(',')}) VALUES(?,${cols.map(() => '?').join(',')})
       ON CONFLICT(uid) DO UPDATE SET ${cols.map(c => c + '=excluded.' + c).join(',')}`, u.id, ...cols.map(c => set[c]));
@@ -320,6 +356,22 @@ export async function extrasPost(action, u, d, can, logMod) {
     return {};
   }
   return undefined;
+}
+
+// ---------- Public profiles (profile links work without signing in) ----------
+export async function publicProfile(key) {
+  const who = await one('SELECT u.id,u.handle,u.label,p.bio,p.joined FROM users u LEFT JOIN profiles p ON p.uid=u.id WHERE u.handle=? OR u.id=?', key, key);
+  if (!who) fail(404, 'No account has that name.');
+  const roles = (await all('SELECT r.name FROM member_roles m JOIN roles r ON r.id=m.role WHERE m.uid=? ORDER BY r.name', who.id)).map(r => r.name);
+  const extra = await profileExtras(who, null);
+  delete extra.friend;
+  return { id: who.id, handle: who.handle, label: who.label, bio: who.bio || '', joined: who.joined || null, roles, ...extra };
+}
+export async function publicImage(kind, uid) {
+  const r = kind === 'banner' ? await one('SELECT banner_type AS t, banner_data AS d FROM profile_extra WHERE uid=?', uid)
+    : await one('SELECT avatar_type AS t, avatar_data AS d FROM profile_style WHERE uid=?', uid);
+  if (!r?.t) fail(404, 'No picture.');
+  return { src: 'data:' + r.t + ';base64,' + r.d };
 }
 
 // ---------- Public: the home page's announcement bar and the chat rules ----------

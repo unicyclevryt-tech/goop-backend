@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS announcements(id TEXT PRIMARY KEY, text TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS site_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS user_slowmode(uid TEXT PRIMARY KEY, seconds INTEGER NOT NULL, until INTEGER NOT NULL, by_user TEXT);
 CREATE TABLE IF NOT EXISTS poll_settings(message_id TEXT PRIMARY KEY, ends INTEGER);
+CREATE TABLE IF NOT EXISTS profile_extra(uid TEXT PRIMARY KEY, pronouns TEXT, status_text TEXT, status_emoji TEXT, presence TEXT, banner_color TEXT, banner_type TEXT, banner_data TEXT);
 CREATE TABLE IF NOT EXISTS usage_bytes(day INTEGER NOT NULL, kind TEXT NOT NULL, host TEXT NOT NULL, bytes INTEGER NOT NULL DEFAULT 0, requests INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day,kind,host));
 CREATE TABLE IF NOT EXISTS channel_post_roles(room TEXT NOT NULL REFERENCES rooms(id), role TEXT NOT NULL REFERENCES roles(id), PRIMARY KEY(room,role));
 UPDATE users SET admin=0 WHERE admin<>0;

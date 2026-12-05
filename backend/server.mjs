@@ -203,7 +203,8 @@ const server=http.createServer(async(req,res)=>{
  }
  const match=pathname.match(/^\/(movies|music|manga|blox)(\/.*)?$/);
  if(match)return forward(req,res,match[1],(match[2]||'/')+new URL(req.url,'http://local').search);
- await staticFile(pathname==='/'?'index.html':pathname,res);
+ // Profile links like /u/amy open Goop, which then shows that profile.
+ await staticFile(pathname==='/'||/^\/u\/[\w-]{1,40}\/?$/.test(pathname)?'index.html':pathname,res);
 });
 // A dedicated websocket relay for webblox, forwarded only to the configured Blox server.
 server.on('upgrade',(req,socket,head)=>{
