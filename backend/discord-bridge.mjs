@@ -1,3 +1,4 @@
+import { discordCommand } from './community.mjs';
 import {createHash} from 'node:crypto';
 import {clean, isImage, maxImageBytes} from './chat-policy.mjs';
 import {all, one, run, trimMessages, withStore} from './chat-store.mjs';
@@ -151,6 +152,15 @@ export function discordRelay(config, request=fetch) {
     const messages=batch.filter(m=>snowflake(m?.id) && BigInt(m.id)>BigInt(last_id))
       .sort((a,b)=>BigInt(a.id)<BigInt(b.id)?-1:1);
     for(const message of messages) {
+      // "!goop ..." commands get an answer instead of being copied into Goop chat.
+      if(fromMember(config,message) && /^!goop\b/i.test(message.content||'')) {
+        try {
+          const answer=await withStore(false,()=>discordCommand(message.content));
+          await api('/messages',{content:String(answer).slice(0,1900),allowed_mentions:{parse:[]},message_reference:{message_id:message.id,fail_if_not_exists:false}});
+        } catch(error) { if(error.retryMs) throw error; console.error('Discord command failed:',error.message); }
+        await withStore(true,()=>run('UPDATE discord_cursors SET last_id=? WHERE channel=? AND room=? AND CAST(last_id AS INTEGER)<CAST(? AS INTEGER)',message.id,channel,room,message.id));
+        continue;
+      }
       // Download a picture before the database step, so a slow download never holds it open.
       const picture=fromMember(config,message) ? await discordPicture(message,request) : null;
       // Store each message and its cursor together, including intentionally skipped messages.

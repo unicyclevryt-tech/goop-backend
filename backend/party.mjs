@@ -2,6 +2,7 @@
 //
 //   POST /api/party            body {"media":{...}}           -> {"id","hostKey"}
 //   POST /api/party/<id>       body {"hostKey","t","playing"} -> 204   (the host, every few seconds)
+//   GET  /api/party                                         -> {"parties":[...]}  parties the host chose to list
 //   GET  /api/party/<id>?after=N                              -> {"media","t","playing","at","messages","reactions","seq"}
 //   POST /api/party/<id>/say   body {"name","text"}           -> 204   party chat, through the chat word filter
 //   POST /api/party/<id>/react body {"emoji"}                  -> 204   floating reactions
@@ -40,11 +41,21 @@ setInterval(() => { const now = Date.now(); for (const [k, p] of parties) if (no
 
 export async function party(req, res, pathname) {
   try {
+    if (pathname === '/api/party' && req.method === 'GET') {
+      const now = Date.now();
+      const list = [...parties].filter(([, p]) => p.listed && now - p.at < 2 * 60000).slice(-30)
+        .map(([key, p]) => ({ id: key, title: p.media.title, type: p.media.type, season: p.media.season, episode: p.media.episode, host: p.host, playing: p.playing }));
+      return send(res, 200, { parties: list });
+    }
     if (pathname === '/api/party' && req.method === 'POST') {
-      const media = cleanMedia((await body(req)).media);
+      const created = await body(req);
+      const media = cleanMedia(created.media);
       if (!media) return send(res, 400, { error: 'Pick a movie or episode first.' });
       if (parties.size >= MAX) return send(res, 503, { error: 'Too many watch parties right now. Try again later.' });
-      const party = { media, t: 0, playing: false, at: Date.now(), touched: Date.now(), hostKey: randomBytes(16).toString('hex'), messages: [], reactions: [], seq: 0 };
+      let host = 'Someone';
+      if (created.listed && created.host) { try { host = clean(String(created.host), 'name', 20); } catch { host = 'Someone'; } }
+      const party = { media, t: 0, playing: false, at: Date.now(), touched: Date.now(), hostKey: randomBytes(16).toString('hex'), messages: [], reactions: [], seq: 0,
+        listed: created.listed === true, host };
       const key = id(); parties.set(key, party);
       return send(res, 200, { id: key, hostKey: party.hostKey });
     }

@@ -1,4 +1,5 @@
 import { alertStaff } from './staff-alerts.mjs';
+import { communityGet, communityPost, communityPublic } from './community.mjs';
 import { touch, beforeSend, afterSend, pollEnds, savePollEnd, pollOpen, roomExtras, profileExtras, extrasGet, extrasPost, publicInfo, publicProfile, publicImage } from './chat-extras.mjs';
 import { invitation, playerRoute } from './player.mjs';
 import {randomBytes, randomUUID} from 'node:crypto';
@@ -439,11 +440,13 @@ async function route(action,method,u,d,key) {
         FROM mod_log l LEFT JOIN users a ON a.id=l.actor LEFT JOIN users t ON t.id=l.target ORDER BY l.time DESC LIMIT 200`)};
     }
     const extra=await extrasGet(action,u,memberCan);if(extra!==undefined)return extra;
+    const more=await communityGet(action,u);if(more!==undefined)return more;
     fail(404,'Chat endpoint not found.');
   }
   if(action==='logout'){await run('DELETE FROM sessions WHERE hash=?',key);disconnect(uid,key);endAccountVisits(uid,key);return {};}
   if(action==='profile')return profile(u,d);
   { const extra=await extrasPost(action,u,d,memberCan,logMod);if(extra!==undefined)return extra; }
+  { const more=await communityPost(action,u,d,logMod);if(more!==undefined)return more; }
   if(action==='rooms'){
     requirePerm(u,'manage');canSpeak(u);const name=clean(d.name,'channel name',32);
     if(!['text','voice'].includes(d.kind))fail(400,'Choose text or voice.');
@@ -611,7 +614,7 @@ export async function chat(req,res,pathname,origins){
       closeVisit(Buffer.concat(parts).toString());
       return reply(200,{});
     }
-    if(action==='public-info'&&req.method==='GET')return reply(200,await withStore(false,publicInfo));
+    if(action==='public-info'&&req.method==='GET')return reply(200,await withStore(false,async()=>({...await publicInfo(),...await communityPublic()})));
     if(/^public-profile\/[\w:-]{1,80}$/.test(action)&&req.method==='GET'){rate('public-profile:'+req.socket.remoteAddress,120);return reply(200,await withStore(false,()=>publicProfile(action.slice(15))));}
     if(/^public-image\/(avatar|banner)\/[\w:-]{1,80}$/.test(action)&&req.method==='GET'){const [,kind,uid]=action.split('/');return reply(200,await withStore(false,()=>publicImage(kind,uid)));}
     if(['signup','signin','recover'].includes(action)&&req.method==='POST')

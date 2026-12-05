@@ -10,6 +10,7 @@ import { plays } from './plays.mjs';
 import { party } from './party.mjs';
 import { lookup } from 'node:dns/promises';
 import { track, trackSocket, isBlocked } from './usage.mjs';
+import { requestGame, setStatusInfo } from './community.mjs';
 import { handleGoopWisp, wispPath } from './goop-wisp.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
@@ -121,6 +122,15 @@ const server=http.createServer(async(req,res)=>{
  cors(req,res);if(req.method==='OPTIONS'){res.writeHead(204);res.end();return;}
  if (pathname.startsWith('/api/plays/')) return plays(req, res, pathname);
  if (pathname==='/api/party'||pathname.startsWith('/api/party/')) return party(req, res, pathname);
+ // "Request a game" from the Games page. Plain text body, so browsers send it without a preflight.
+ if (pathname==='/api/game-request' && req.method==='POST'){
+  try{
+   let size=0;const parts=[];for await(const c of req){size+=c.length;if(size>4096)throw Object.assign(Error('Request too large.'),{status:413});parts.push(c);}
+   let body;try{body=JSON.parse(Buffer.concat(parts).toString());}catch{throw Object.assign(Error('Use JSON.'),{status:400});}
+   const ip=String(req.headers['x-forwarded-for']||'').split(',')[0].trim()||req.socket.remoteAddress||'';
+   return reply(res,200,await requestGame(body||{},ip));
+  }catch(e){return reply(res,e.status||500,{error:e.status?e.message:'Could not save the request.'});}
+ }
  if(!['GET','HEAD'].includes(req.method)){res.writeHead(405);res.end('Read-only gateway');return;}
  if(pathname==='/health')return reply(res,200,{status:'ok',service:'goop-gateway'});
  // For Goop's "Use your own domain" page: the records that point a domain at this server.
@@ -220,4 +230,5 @@ server.on('upgrade',(req,socket,head)=>{
 });
 server.listen(PORT,HOST,()=>console.log(`Goop gateway listening at http://localhost:${PORT}`));
 
+setStatusInfo(()=>({services:Object.fromEntries(['movies','music','manga'].map(name=>{const s=seen[name];return [name,{state:!s.ok&&!s.fail?'unknown':(s.ok||0)>=(s.fail||0)?'ok':'down'}];}))}));
 startDiscordBridge();
