@@ -5,7 +5,8 @@ async function call(path,a={},data){const r=await fetch(B+path,{method:data?'POS
 await call('signup',{},{name:'boss',password:pw});
 const c=await call('signin',{},{name:'test-co-owner-key-0123456789'});const a=await call('signin',{},{name:'boss',password:pw,continuation:c.continuation});
 await new Promise(res=>http.get(B+'visit-connection',{headers:{Authorization:'Bearer '+a.token,'X-Goop-Visit':a.visit}},r=>r.once('data',res)));const BOSS={token:a.token,visit:a.visit};
-for(let i=0;i<3;i++)await fetch((process.env.GOOP_TEST_URL||'http://localhost:4555')+'/');
+for(let i=0;i<3;i++)await (await fetch((process.env.GOOP_TEST_URL||'http://localhost:4555')+'/')).text();
+await new Promise(r=>setTimeout(r,300));
 let d=await call('dashboard',BOSS);
 ok(d.usage&&d.usage.kinds.some(k=>k.kind==='page'&&k.month>0),'usage counted: '+JSON.stringify(d.usage?.kinds));
 ok(d.domains?.some(x=>x.host==='localhost'),'domains listed: '+JSON.stringify(d.domains?.map(x=>x.host)));
