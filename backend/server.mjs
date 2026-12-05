@@ -138,7 +138,11 @@ const server=http.createServer(async(req,res)=>{
  // For Goop's "Use your own domain" page: the records that point a domain at this server.
  if(pathname==='/api/server-info'){
   const ip=String(process.env.GOOP_PUBLIC_IP||'').trim();
-  return reply(res,200,{ip:ip||null,cname:String(process.env.GOOP_CNAME_TARGET||'').trim()||(ip?ip.replace(/\./g,'-')+'.sslip.io':null)});
+  // Ads (optional): GOOP_AD_LINK is an ad network's link (for example an Adsterra Smartlink), opened in a new tab
+  // on a click at most once every GOOP_AD_MINUTES minutes. Leave GOOP_AD_LINK empty for no ads.
+  let adLink=null;try{const u=new URL(String(process.env.GOOP_AD_LINK||'').trim());if(u.protocol==='https:')adLink=u.href;}catch{}
+  const adMinutes=Math.min(240,Math.max(1,Number(process.env.GOOP_AD_MINUTES)||2));
+  return reply(res,200,{ip:ip||null,cname:String(process.env.GOOP_CNAME_TARGET||'').trim()||(ip?ip.replace(/\./g,'-')+'.sslip.io':null),ads:adLink?{link:adLink,minutes:adMinutes}:null});
  }
  // What visitors have seen recently, without contacting (and so waking) any service.
  if(pathname==='/api/public-status'){
