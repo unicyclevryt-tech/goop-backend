@@ -1,0 +1,20 @@
+import http from 'node:http';
+const B=(process.env.GOOP_TEST_URL||'http://localhost:4555')+'/api/chat/';const hostGet=h=>new Promise(res=>http.get({host:'localhost',port:Number(new URL(process.env.GOOP_TEST_URL||'http://localhost:4555').port),path:'/health',headers:{host:h}},r=>{r.resume();res({status:r.statusCode});}));
+const pw='correct horse battery staple';let fails=0;const ok=(c,m)=>{if(!c)fails++;console.log((c?'PASS ':'FAIL ')+m)};
+async function call(path,a={},data){const r=await fetch(B+path,{method:data?'POST':'GET',headers:{...(a.token?{Authorization:'Bearer '+a.token}:{}),...(a.visit?{'X-Goop-Visit':a.visit}:{}),'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined});return {status:r.status,...await r.json().catch(()=>({}))};}
+await call('signup',{},{name:'boss',password:pw});
+const c=await call('signin',{},{name:'test-co-owner-key-0123456789'});const a=await call('signin',{},{name:'boss',password:pw,continuation:c.continuation});
+await new Promise(res=>http.get(B+'visit-connection',{headers:{Authorization:'Bearer '+a.token,'X-Goop-Visit':a.visit}},r=>r.once('data',res)));const BOSS={token:a.token,visit:a.visit};
+for(let i=0;i<3;i++)await fetch((process.env.GOOP_TEST_URL||'http://localhost:4555')+'/');
+let d=await call('dashboard',BOSS);
+ok(d.usage&&d.usage.kinds.some(k=>k.kind==='page'&&k.month>0),'usage counted: '+JSON.stringify(d.usage?.kinds));
+ok(d.domains?.some(x=>x.host==='localhost'),'domains listed: '+JSON.stringify(d.domains?.map(x=>x.host)));
+ok(d.health?.memory?.total>0&&d.health.disk,'health: mem '+d.health?.memory?.total+' disk '+!!d.health?.disk);
+await call('domain-block',BOSS,{host:'bad.example.com'});
+let r=await hostGet('bad.example.com');
+ok(r.status===403,'blocked domain refused: '+r.status);
+r=await fetch((process.env.GOOP_TEST_URL||'http://localhost:4555')+'/api/allow-domain?domain=bad.example.com');ok(r.status===403,'no certificate for blocked domain');
+await call('domain-block',BOSS,{host:'bad.example.com',blocked:false});
+r=await hostGet('bad.example.com');ok(r.status===200,'unblocked again');
+r=await call('restart-gateway',{token:(await call('signin',{},{name:'boss',password:pw})).token},{});ok(r.status===403,'restart needs staff: '+JSON.stringify(r));
+console.log('FAILURES:',fails);process.exit(fails?1:0);
