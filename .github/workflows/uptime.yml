@@ -4,7 +4,7 @@ name: Uptime check
 # connections. A failed run gets GitHub's usual failed-workflow email. To also get a message
 # in Discord, add a repository secret named DISCORD_ALERT_WEBHOOK with a Discord webhook URL
 # (Discord: channel settings > Integrations > Webhooks > New Webhook > Copy Webhook URL).
-# Each check wakes the gateway on Render's free plan, so keep this schedule infrequent.
+# The gateway runs on a Google Cloud server (it moved from Render in December 2026).
 
 on:
   schedule:
@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      GATEWAY: https://goop-gateway2.onrender.com
+      GATEWAY: https://136-64-187-203.sslip.io
     steps:
       - name: Check the gateway and Goop's Wisp
         id: check
