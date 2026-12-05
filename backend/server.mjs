@@ -119,7 +119,7 @@ const server=http.createServer(async(req,res)=>{
  if(pathname==='/health')return reply(res,200,{status:'ok',service:'goop-gateway'});
  // What visitors have seen recently, without contacting (and so waking) any service.
  if(pathname==='/api/public-status'){
-  const services=Object.fromEntries(['movies','music','manga','blox'].map(name=>{
+  const services=Object.fromEntries(['movies','music','manga'].map(name=>{
     const s=seen[name];const state=!s.ok&&!s.fail?'unknown':(s.ok||0)>=(s.fail||0)?'ok':'down';
     return [name,{state,lastOk:s.ok||null,lastProblem:s.fail||null}];
   }));
@@ -132,7 +132,7 @@ const server=http.createServer(async(req,res)=>{
   return reply(res,result.status==='online'?200:503,{service,...result});
  }
  if(pathname==='/api/status'){
-  const entries=await Promise.all(['movies','music','manga','blox'].map(async name=>[name,await inspectUpstream(name)]));
+  const entries=await Promise.all(['movies','music','manga'].map(async name=>[name,await inspectUpstream(name)]));
   return reply(res,200,{gateway:'ok',services:Object.fromEntries(entries),note:'HTTP reachability does not confirm playback or login.'});
  }
  if(pathname==='/goop-backend-config.json'){
