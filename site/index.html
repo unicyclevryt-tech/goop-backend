@@ -13210,7 +13210,7 @@ async function summarize(){
   for(const [label,title,run] of [['📌','Pinned messages',()=>showPins().catch(e=>feedback(e.message))],['🔎','Search this channel',searchMessages],['✨','Summarize recent messages with Goop AI',()=>summarize()]]){
     const b=button(label,run);b.title=title;b.setAttribute('aria-label',title);tools.append(b);
   }
-  for(const [label,title,run,id] of [['💾','Saved messages',()=>showSaved()],['👥','Friends',()=>showFriends().catch(e=>feedback(e.message))],['🏆','Chat leaderboard',()=>showLeaderboard().catch(e=>feedback(e.message))],['🛡️','Staff dashboard',()=>staffDashboard().catch(e=>feedback(e.message)),'goopDashBtn']]){
+  for(const [label,title,run,id] of [['❔','Chat commands',()=>showCommands()],['💾','Saved messages',()=>showSaved()],['👥','Friends',()=>showFriends().catch(e=>feedback(e.message))],['🏆','Chat leaderboard',()=>showLeaderboard().catch(e=>feedback(e.message))],['🛡️','Staff dashboard',()=>staffDashboard().catch(e=>feedback(e.message)),'goopDashBtn']]){
     const b=button(label,run);b.title=title;b.setAttribute('aria-label',title);if(id){b.id=id;b.hidden=true;}tools.append(b);
   }
   $('room').parentElement.insertBefore(tools,$('connection'));
@@ -13271,9 +13271,43 @@ async function runCommand(input){
     case 'me':if(!arg)throw Error('Use /me does something');return '* '+user.label+' '+arg;
     case 'poll':{const parts=arg.split('|').map(s=>s.trim()).filter(Boolean);if(parts.length<3)throw Error('Use /poll Question | answer | answer');
       await api('messages/'+selection.id,{poll:{question:parts[0],options:parts.slice(1,7)},nonce:crypto.randomUUID()});$('text').value='';messageKey='';await refreshMessages();return null;}
-    case 'help':case 'commands':feedback('Commands: /roll 2d6 · /coinflip · /8ball question · /poll Question | a | b · /shrug · /tableflip · /me waves');return null;
+    case 'goop':{const r=await api('goop-command',{args:arg});showPrivate('/goop '+arg,r.answer);$('text').value='';return null;}
+    case 'help':case 'commands':showCommands();$('text').value='';return null;
     default:throw Error('Unknown command. Type /help to see them all.');
   }
+}
+// ---- The list of commands: a popup while typing "/", and the ❔ button ----
+const COMMANDS=[
+  ['/roll','/roll 2d6','Roll dice (like 1d20 or 2d6)'],['/coinflip','/coinflip','Flip a coin'],['/8ball','/8ball ','Ask the magic 8-ball a question'],
+  ['/poll','/poll Question | answer | answer','Start a poll'],['/me','/me ','Say what you are doing'],['/shrug','/shrug','¯\\_(ツ)_/¯'],['/tableflip','/tableflip','(╯°□°)╯︵ ┻━┻'],
+  ['/goop status','/goop status','Is Goop working? (only you see the answer)'],['/goop top','/goop top','Top games this week'],['/goop leaderboard','/goop leaderboard','Most active chatters this week'],
+  ['/goop events','/goop events','Upcoming events'],['/goop link','/goop link','Goop\u2019s links'],['/goop profile','/goop profile ','Someone\u2019s level and profile link'],['/help','/help','Show this list'],
+];
+function useCommand(fill){$('text').value=fill;hideCommandList();$('text').focus();}
+function showCommands(){
+  const wrap=dialog('Chat commands');wrap.append(node('p','Type these in the message box. Click one to use it.','hint'));
+  for(const [name,fill,what] of COMMANDS){const row=node('div',undefined,'searchHit cmdRow');row.append(node('code',fill.trim()),node('span',what));row.onclick=()=>{$('tools').close();useCommand(fill);};wrap.append(row);}
+}
+let cmdList=null;
+function hideCommandList(){if(cmdList)cmdList.hidden=true;}
+function drawCommandList(){
+  const v=$('text').value;
+  if(!v.startsWith('/')||v.includes('\n')){hideCommandList();return;}
+  const typed=v.toLowerCase().trimEnd(),matches=COMMANDS.filter(([name])=>name.startsWith(typed)||typed.startsWith(name+' ')||typed===name);
+  if(!matches.length){hideCommandList();return;}
+  if(!cmdList){cmdList=node('div',undefined,'cmdList');cmdList.setAttribute('role','listbox');$('compose').before(cmdList);}
+  cmdList.replaceChildren(...matches.slice(0,8).map(([name,fill,what])=>{const b=node('button',undefined,'cmdItem');b.type='button';b.append(node('code',fill.trim()),node('span',what));b.onmousedown=e=>{e.preventDefault();useCommand(fill);};return b;}));
+  cmdList.hidden=false;
+}
+$('text').addEventListener('input',drawCommandList,{signal});
+$('text').addEventListener('keydown',e=>{if(e.key==='Escape')hideCommandList();if(e.key==='Enter')hideCommandList();},{signal});
+$('text').addEventListener('blur',()=>setTimeout(hideCommandList,150),{signal});
+// Answers that only you can see.
+function showPrivate(asked,answer){
+  let box=document.getElementById('goopPrivate');
+  if(!box){box=node('div',undefined,'privateReply');box.id='goopPrivate';$('compose').before(box);}
+  const close=button('✕',()=>box.remove());close.title='Dismiss';
+  box.replaceChildren(node('small','Only you can see this · '+asked,'hint'),node('pre',answer),close);
 }
 // ---- Saved messages (kept on this device) ----
 const SAVED_KEY='goop-chat-saved';
@@ -13449,6 +13483,10 @@ async function staffDashboard(){
     +'.favGames{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.lookRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.emojiInput{width:4em;font-size:1.2rem;text-align:center}'
     +'.dashStats{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-bottom:10px}.dashStats div{border:1px solid var(--line,#2a3a30);border-radius:10px;padding:8px;display:grid}.dashStats strong{font-size:1.4rem}'
     +'.dashTable{display:grid;grid-template-columns:1fr auto auto;gap:4px 16px;margin:4px 0}'
+    +'.cmdList{display:grid;gap:2px;margin:0 10px 4px;padding:4px;border:1px solid var(--line,#2a3a30);border-radius:10px;background:var(--panel,#0f1a14);max-height:260px;overflow:auto}'
+    +'.cmdItem{display:flex;gap:10px;align-items:baseline;text-align:left;border:0;background:transparent;color:inherit;padding:6px 8px;border-radius:6px;cursor:pointer}.cmdItem:hover,.cmdItem:focus{background:rgba(134,239,172,.12)}.cmdItem span,.cmdRow span{color:var(--muted,#9bb0a0);font-size:.88rem}'
+    +'.cmdRow{display:flex;gap:12px;align-items:baseline;cursor:pointer}.cmdRow code{min-width:9em}'
+    +'.privateReply{position:relative;margin:0 10px 6px;padding:8px 34px 8px 10px;border-radius:10px;border:1px dashed var(--line,#2a3a30);background:rgba(255,255,255,.04)}.privateReply pre{margin:4px 0 0;white-space:pre-wrap;font:inherit}.privateReply button{position:absolute;top:4px;right:4px;padding:2px 7px}'
     +'.rulesText{white-space:pre-wrap;max-height:50vh;overflow:auto;margin-bottom:10px}.leaderList{padding-left:24px;line-height:1.8}.threadReplies{margin-left:16px;border-left:2px solid var(--line,#2a3a30);padding-left:8px}';
   document.head.append(style);
 }

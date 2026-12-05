@@ -19,4 +19,6 @@ r=await call('game-requests',amy);ok(r.status===403,'members cannot see requests
 let pr=await (await fetch(G+'/api/party',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({media:{type:'movie',id:603,title:'The Matrix'},listed:true,host:'amy'})})).json();
 await fetch(G+'/api/party',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({media:{type:'movie',id:604,title:'Secret'}})});
 r=await (await fetch(G+'/api/party')).json();ok(r.parties.length===1&&r.parties[0].title==='The Matrix'&&r.parties[0].host==='amy','only listed parties shown');
+r=await call('goop-command',amy,{args:'events'});ok(/Movie night/.test(r.answer||''),'/goop events answers: '+String(r.answer).slice(0,60));
+r=await call('goop-command',{},{args:'link'});ok(r.status===401,'/goop needs sign-in');
 console.log('FAILURES:',fails);process.exit(fails?1:0);

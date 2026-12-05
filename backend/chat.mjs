@@ -1,5 +1,5 @@
 import { alertStaff } from './staff-alerts.mjs';
-import { communityGet, communityPost, communityPublic } from './community.mjs';
+import { communityGet, communityPost, communityPublic, goopCommand } from './community.mjs';
 import { touch, beforeSend, afterSend, pollEnds, savePollEnd, pollOpen, roomExtras, profileExtras, extrasGet, extrasPost, publicInfo, publicProfile, publicImage } from './chat-extras.mjs';
 import { invitation, playerRoute } from './player.mjs';
 import {randomBytes, randomUUID} from 'node:crypto';
@@ -447,6 +447,7 @@ async function route(action,method,u,d,key) {
   if(action==='profile')return profile(u,d);
   { const extra=await extrasPost(action,u,d,memberCan,logMod);if(extra!==undefined)return extra; }
   { const more=await communityPost(action,u,d,logMod);if(more!==undefined)return more; }
+  if(action==='goop-command'){rate('goop-command:'+uid,30);return {answer:await goopCommand(typeof d.args==='string'?d.args.slice(0,100):'')};}
   if(action==='rooms'){
     requirePerm(u,'manage');canSpeak(u);const name=clean(d.name,'channel name',32);
     if(!['text','voice'].includes(d.kind))fail(400,'Choose text or voice.');

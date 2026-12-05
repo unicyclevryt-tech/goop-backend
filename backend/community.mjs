@@ -1,5 +1,5 @@
 // Goop community features: events with RSVPs, game requests, staff-picked game collections,
-// a weekly recap posted in chat, and answers to "!goop" commands in the Discord channel.
+// a weekly recap posted in chat, and answers to /goop commands in the website chat.
 import { randomUUID } from 'node:crypto';
 import { withStore, one, all, run } from './chat-store.mjs';
 import { fail, clean, rate, permissions } from './chat-policy.mjs';
@@ -127,12 +127,12 @@ export async function postRecapIfDue(force = false) {
 }
 if (!process.env.GOOP_NO_RECAP) setInterval(() => void postRecapIfDue().catch(e => console.error('Weekly recap failed:', e.message)), 3600000).unref();
 
-// ---------- "!goop" commands in the Discord channel ----------
+// ---------- /goop commands in the website chat (answers only the person who asked) ----------
 let statusInfo = () => ({});
 export function setStatusInfo(fn) { statusInfo = fn; }
 const links = () => String(process.env.GOOP_LINKS || '').split(',').map(s => s.trim()).filter(Boolean);
-export async function discordCommand(content) {
-  const [cmd, ...rest] = String(content).trim().slice(5).trim().split(/\s+/);
+export async function goopCommand(input) {
+  const [cmd, ...rest] = String(input || '').trim().split(/\s+/);
   const arg = rest.join(' ');
   switch ((cmd || 'help').toLowerCase()) {
     case 'status': {
@@ -150,11 +150,11 @@ export async function discordCommand(content) {
     }
     case 'events': {
       const ev = await upcomingEvents(null, 5);
-      return ev.length ? '📅 Upcoming:\n' + ev.map(e => '• ' + e.title + ' — <t:' + Math.floor(e.starts / 1000) + ':F> (' + e.going + ' going)').join('\n') : 'No events planned right now.';
+      return ev.length ? '📅 Upcoming:\n' + ev.map(e => '• ' + e.title + ' — ' + new Date(e.starts).toUTCString().replace(/:\d\d GMT$/, ' UTC') + ' (' + e.going + ' going)').join('\n') : 'No events planned right now.';
     }
     case 'link': case 'links': return links().length ? '🔗 Goop: ' + links().join(' · ') : '🔗 Ask staff for the current Goop link.';
     case 'profile': {
-      if (!/^[\w-]{3,24}$/.test(arg)) return 'Use: !goop profile username';
+      if (!/^[\w-]{3,24}$/.test(arg)) return 'Use: /goop profile username';
       const who = await one('SELECT id,handle,label FROM users WHERE handle=?', arg);
       if (!who) return 'No Goop account is called ' + arg + '.';
       const xp = Number((await one('SELECT sum(msgs) AS n FROM user_activity WHERE uid=?', who.id)).n || 0);
@@ -162,6 +162,6 @@ export async function discordCommand(content) {
       return '👤 ' + who.label + ' (@' + who.handle + ') · level ' + (Math.floor(Math.sqrt(xp / 5)) + 1) + ' · ' + xp + ' XP' + (base ? '\n' + base + '/u/' + who.handle : '');
     }
     default:
-      return 'Goop commands: `!goop status` · `!goop top` · `!goop leaderboard` · `!goop events` · `!goop link` · `!goop profile name`';
+      return 'Try: /goop status · /goop top · /goop leaderboard · /goop events · /goop link · /goop profile name';
   }
 }
