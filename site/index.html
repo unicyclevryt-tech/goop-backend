@@ -12202,7 +12202,13 @@ function holiday(){
 void (async()=>{
   if(!playsBase())return;
   let ads=null;try{ads=(await (await fetch(playsBase()+'/api/server-info',{signal:AbortSignal.timeout(20000)})).json()).ads;}catch{}
-  if(!ads||!/^https:\/\//.test(ads.link||''))return;
+  if(!ads)return;
+  // Ad network scripts (Social Bar, Popunder), added once each.
+  for(const src of Array.isArray(ads.scripts)?ads.scripts.slice(0,4):[]){
+    if(!/^https:\/\//.test(src)||document.querySelector('script[data-goop-ad="'+CSS.escape(src)+'"]'))continue;
+    const s=document.createElement('script');s.src=src;s.async=true;s.dataset.goopAd=src;(document.head||document.documentElement).append(s);
+  }
+  if(!/^https:\/\//.test(ads.link||''))return;
   const cooldown=Math.max(1,Number(ads.minutes)||2)*60000,LAST='ads:lastAdOpenAt';
   document.addEventListener('click',e=>{
     const t=e.target;if(t&&(t.isContentEditable||t.closest?.('input,textarea,select,[contenteditable]')))return;   // not while typing

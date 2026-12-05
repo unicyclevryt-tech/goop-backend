@@ -142,7 +142,13 @@ const server=http.createServer(async(req,res)=>{
   // on a click at most once every GOOP_AD_MINUTES minutes. Leave GOOP_AD_LINK empty for no ads.
   let adLink=null;try{const u=new URL(String(process.env.GOOP_AD_LINK||'').trim());if(u.protocol==='https:')adLink=u.href;}catch{}
   const adMinutes=Math.min(240,Math.max(1,Number(process.env.GOOP_AD_MINUTES)||2));
-  return reply(res,200,{ip:ip||null,cname:String(process.env.GOOP_CNAME_TARGET||'').trim()||(ip?ip.replace(/\./g,'-')+'.sslip.io':null),ads:adLink?{link:adLink,minutes:adMinutes}:null});
+  // Ad network scripts (for example Adsterra's Social Bar and Popunder): the src address from the ad code.
+  // Paste either the address or the whole <script ...></script> code; "//host/..." becomes https://host/...
+  const adScript=name=>{const raw=String(process.env[name]||'').trim();const src=(raw.match(/src=["']([^"']+)["']/i)||[,raw])[1].trim();
+    try{const u=new URL(src.startsWith('//')?'https:'+src:src);return u.protocol==='https:'&&/\.js(\?|$)/i.test(u.pathname+u.search)?u.href:null;}catch{return null;}};
+  const adScripts=['GOOP_AD_SOCIAL_BAR','GOOP_AD_POPUNDER'].map(adScript).filter(Boolean);
+  const ads=adLink||adScripts.length?{link:adLink,minutes:adMinutes,scripts:adScripts}:null;
+  return reply(res,200,{ip:ip||null,cname:String(process.env.GOOP_CNAME_TARGET||'').trim()||(ip?ip.replace(/\./g,'-')+'.sslip.io':null),ads});
  }
  // What visitors have seen recently, without contacting (and so waking) any service.
  if(pathname==='/api/public-status'){
