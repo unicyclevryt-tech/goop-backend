@@ -56,6 +56,7 @@ function side(c) {
   return {
     name: str(t.displayName || t.shortDisplayName || t.fullName),
     abbr: str(t.abbreviation || t.shortName || '', 12),
+    nick: str(t.name || t.shortDisplayName || '', 40),
     logo: httpsUrl(t.logo || t.logos?.[0]?.href || t.flag?.href),
     color: /^[0-9a-f]{6}$/i.test(t.color || '') ? t.color : '',
     score: c?.score == null ? '' : str(typeof c.score === 'object' ? c.score.displayValue : c.score, 12),
@@ -141,6 +142,101 @@ export function trimStandings(data, sport = 'basketball') {
   return { groups: groups.slice(0, 12) };
 }
 
+
+// ---- Watch: official live streams and highlights on YouTube ----
+// Only channels run by the leagues, their broadcast partners and the teams themselves count, so fan
+// "watch-along" and simulation streams (and anything pirated) never show up.
+export const OFFICIAL = new Map(Object.entries({
+  'UCDVYQ4Zhbm3S2dlz7P1GBDg': 'NFL', 'UC_1H9v258pXiyLDaW0R5exw': 'NFL Network', 'UCiio0ydw439X13KyZgMIcHw': 'NFL on ESPN',
+  'UCWJ2lWNubArHWmf3FIHbfcQ': 'NBA', 'UCVSSpcmZD2PwPBqb8yKQKBA': 'NBA on ESPN', 'UCO9a_ryN_l7DIDS-VIt-zmw': 'WNBA',
+  'UCoLrcjPV5PbUrUyXq5mjc_A': 'MLB', 'UCnfdlSStduhKXE9Qp9-edsA': 'MLB Network', 'UCqFMzb-4AUf6WAIbl132QKA': 'NHL',
+  'UCSZbXT5TLLW_i-5W8FZpFsg': 'Major League Soccer', 'UCG5qGWdu8nIRZqJ_GgDwQ-w': 'Premier League', 'UCNAf1k0yIjyGu3k9BwAg3lg': 'Sky Sports Premier League',
+  'UCqZQlzSHbVJrwrn5XvzrzcA': 'NBC Sports', 'UCTv-XvfzLX3i4IGWAm4sbmA': 'LALIGA', 'UC6c1z7bA__85CIWZ_jpCK-Q': 'ESPN FC',
+  'UCyGa1YEx9ST66rYrJTGIKOw': 'UEFA', 'UCET00YnetHT7tOpu12v8jxg': 'CBS Sports Golazo', 'UC4i_9WvfPRTuRWEaWyfKuFw': 'TNT Sports Football',
+  'UCB_qr75-ydFVKSF9Dmo6izg': 'FORMULA 1', 'UCiWLfSweyRNmLpgEHekhoAg': 'ESPN', 'UCwNqHDsnBCKT-olwJwIFyfg': 'FOX Sports',
+  'UCja8sZ2T4ylIqjggA1Zuukg': 'CBS Sports', 'UCU7iRrk3xfpUk0R6VdyC1Ow': 'TNT Sports US', 'UCzRWWsFjqHk1an4OnVPsl9g': 'ESPN College Football',
+  'UCYbbpwosQ0a2d3ygPpruJ1w': 'NCAA Championships', 'UC4LeRw7pIZ_kseS4Krn_DQA': 'Big Ten Network', 'UC0hy7TcR1gGD8nQBqrF2FaA': 'ACC Digital Network',
+  'UCLnfOCTbfqMy_3ah8OmTHEQ': 'Big 12 Conference', 'UC1VU-FHvhbom5tPSCEB-e4g': 'Prime Video Sport', 'UC0YatYmg5JRYzXJPxIdRd8g': 'beIN SPORTS USA',
+}));
+const ytUrl = () => (process.env.GOOP_YOUTUBE_UPSTREAM || 'https://www.youtube.com').replace(/\/$/, '');
+const ytCache = new Map();
+function videosIn(o, out = []) {
+  if (Array.isArray(o)) for (const v of o) videosIn(v, out);
+  else if (o && typeof o === 'object') { if (o.videoRenderer) out.push(o.videoRenderer); else for (const v of Object.values(o)) videosIn(v, out); }
+  return out;
+}
+const text = t => t?.simpleText ?? (t?.runs || []).map(r => r.text).join('') ?? '';
+// "2 hours ago", "Streamed 1 day ago" -> hours (Infinity when unknown)
+export function ageHours(s) {
+  const m = /(\d+)\s+(second|minute|hour|day|week|month|year)/.exec(String(s || ''));
+  if (!m) return Infinity;
+  return +m[1] * { second: 1 / 3600, minute: 1 / 60, hour: 1, day: 24, week: 168, month: 720, year: 8760 }[m[2]];
+}
+async function ytSearch(query, live) {
+  const key = (live ? 'L:' : 'V:') + query;
+  const hit = ytCache.get(key);
+  if (hit && Date.now() - hit.at < (live ? 3 * 60e3 : 20 * 60e3)) return hit.list;
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 8e3);
+  let list = [];
+  try {
+    const r = await fetch(ytUrl() + '/youtubei/v1/search', { method: 'POST', signal: ctl.signal, headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ context: { client: { clientName: 'WEB', clientVersion: '2.20241201.00.00', hl: 'en', gl: 'US' } }, query, ...(live ? { params: 'EgJAAQ%3D%3D' } : {}) }) });
+    if (r.ok) list = videosIn(await r.json()).slice(0, 20).map(v => {
+      const own = v.ownerText?.runs?.[0] || v.longBylineText?.runs?.[0] || {};
+      return { id: str(v.videoId, 11), title: str(text(v.title), 200), channel: str(own.text, 80),
+        channelId: str(own.navigationEndpoint?.browseEndpoint?.browseId, 40),
+        verified: (v.ownerBadges || []).some(b => /VERIFIED/.test(b.metadataBadgeRenderer?.style || '')),
+        live: (v.badges || []).some(b => /LIVE_NOW/.test(b.metadataBadgeRenderer?.style || '')) || !!v.viewCountText?.runs?.some(x => /watching/.test(x.text)),
+        age: ageHours(text(v.publishedTimeText)) };
+    }).filter(v => /^[\w-]{11}$/.test(v.id));
+  } catch {} finally { clearTimeout(timer); }
+  ytCache.set(key, { at: Date.now(), list });
+  if (ytCache.size > 2000) ytCache.delete(ytCache.keys().next().value);
+  return list;
+}
+const norm = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+const has = (title, word) => !!word && (' ' + norm(title) + ' ').includes(' ' + norm(word) + ' ');
+const SPECIAL = { 'manchester united': ['man united', 'man utd'], 'manchester city': ['man city'], 'tottenham hotspur': ['tottenham', 'spurs'],
+  'wolverhampton wanderers': ['wolves'], 'brighton hove albion': ['brighton'], 'nottingham forest': ['nott m forest', 'forest'],
+  'paris saint germain': ['psg'], 'inter miami cf': ['inter miami'], 'la galaxy': ['galaxy'] };
+// Every way a title might name this team: "Newcastle United" is usually just "Newcastle".
+export function teamKeys(side) {
+  const full = norm(side?.name), keys = new Set([full, norm(side?.nick)]);
+  for (const k of SPECIAL[full] || []) keys.add(k);
+  const core = full.replace(/^(afc|fc|cf|ac|ss|sc) /, '').replace(/ (united|hotspur|wanderers|albion|afc|fc|cf|sc)$/, '').trim();
+  if (core && core !== 'manchester') keys.add(core);
+  for (const w of ['', 'united', 'city', 'albion', 'hotspur', 'wanderers', 'fc', 'real', 'athletic', 'sporting']) keys.delete(w);
+  return [...keys];
+}
+const mentions = (title, side) => teamKeys(side).some(k => has(title, k));
+// A club's own channel: "Everton Football Club", "Sunderland AFC", "Detroit Lions".
+const teamChannel = (v, side) => v.verified && teamKeys(side).some(k => [k, k + ' fc', k + ' afc', k + ' football club', k + ' cf'].includes(norm(v.channel)));
+export function pickVideo(list, game, live) {
+  const sides = game.home ? [game.home, game.away] : [];
+  const race = (/(\S+ Grand Prix)\b/i.exec(game.name || '') || [])[1];
+  return list.find(v => (OFFICIAL.has(v.channelId) || sides.some(s => teamChannel(v, s)))
+    && (sides.length ? sides.every(s => mentions(v.title, s)) : race && has(v.title, race))
+    && (live ? v.live : !v.live && /highlight|recap|extended|resumen/i.test(v.title) && v.age <= 96))
+    || null;
+}
+const QUERY_SUFFIX = { mls: ' mls', epl: ' premier league', laliga: ' laliga', ucl: ' champions league', ncaaf: ' college football', ncaab: ' college basketball', wnba: ' wnba' };
+async function findVideos(league, games) {
+  const out = {};
+  const todo = games.filter(g => g.state === 'in' || (g.state === 'post' && Date.now() - Date.parse(g.date) < 4 * 86400e3)).slice(0, 24);
+  let i = 0;
+  const work = async () => {
+    while (i < todo.length) {
+      const g = todo[i++];
+      const title = g.home ? (g.away.nick || g.away.name) + ' vs ' + (g.home.nick || g.home.name) : g.name;
+      const live = g.state === 'in';
+      const v = pickVideo(await ytSearch(title + (live ? ' live' : ' highlights') + (QUERY_SUFFIX[league] || ''), live), g, live);
+      if (v) out[g.id] = { [live ? 'live' : 'highlights']: { id: v.id, title: v.title, channel: v.channel } };
+    }
+  };
+  await Promise.all([work(), work(), work()]);
+  return out;
+}
+
 async function load(league, kind, dates) {
   const [, sport, slug] = LEAGUES[league];
   const key = league + '/' + kind + '/' + (dates || '');
@@ -174,7 +270,14 @@ export async function sports(req, res, pathname) {
       return send(res, 200, { leagues: Object.entries(LEAGUES).map(([id, [name, sport, , icon]]) => ({ id, name, sport, icon })) }, 3600);
     const [league, kind] = parts;
     if (!LEAGUES[league]) return send(res, 404, { error: 'Unknown league.' });
-    if (!TTL[kind] || parts.length > 2) return send(res, 404, { error: 'Use scoreboard, news or standings.' });
+    if (kind === 'watch' && parts.length === 2) {
+      const d = new URL(req.url, 'http://x').searchParams.get('dates') || '';
+      if (d && !/^\d{8}$/.test(d)) return send(res, 400, { error: 'dates must be YYYYMMDD.' });
+      const board = await load(league, 'scoreboard', d);
+      const anyLive = board.games.some(g => g.state === 'in');
+      return send(res, 200, { league, videos: await findVideos(league, board.games), updated: new Date().toISOString() }, anyLive ? 60 : 300);
+    }
+    if (!TTL[kind] || parts.length > 2) return send(res, 404, { error: 'Use scoreboard, news, standings or watch.' });
     let dates = new URL(req.url, 'http://x').searchParams.get('dates') || '';
     if (dates && !/^\d{8}$/.test(dates)) return send(res, 400, { error: 'dates must be YYYYMMDD.' });
     if (kind !== 'scoreboard') dates = '';

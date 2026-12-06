@@ -12140,7 +12140,7 @@ async function checkMangaAlerts(){
 }
 setTimeout(()=>void checkMangaAlerts(),6000);
 // ---- What's new: a small card after Goop updates ----
-const WHATS_NEW={version:'2026-12-06b',items:['🏀 New: Sports! Live scores, standings and news for the NFL, NBA, MLB, NHL, college, soccer and F1 (menu → Sports)','🧹 A cleaner Home: games first, the rest tucked away (⚙️ Customize Home)','🪙 Goop coins and a cosmetic shop in Chat, plus level rewards','🏆 Weekly tournaments on every built-in game leaderboard','♟️ Online chess, checkers, battleship, Goop Cards, trivia night and typing races (Games → Built-in games)','🏛️ Clubs, /remind, profile guestbooks and a translate button in Chat','⭐ Reviews on every game','🎧 Listening parties in Music','📚 Follow manga for new-chapter alerts','🎡 Spin the wheel and see which friends are playing']};
+const WHATS_NEW={version:'2026-12-06c',items:['🏀 New: Sports! Live scores, standings and news for the NFL, NBA, MLB, NHL, college, soccer and F1 (menu → Sports)','📺 Watch official live streams and highlights right on the scores, plus a Watch tab with free live sports TV and where every game is on','🧹 A cleaner Home: games first, the rest tucked away (⚙️ Customize Home)','🪙 Goop coins and a cosmetic shop in Chat, plus level rewards','🏆 Weekly tournaments on every built-in game leaderboard','♟️ Online chess, checkers, battleship, Goop Cards, trivia night and typing races (Games → Built-in games)','🏛️ Clubs, /remind, profile guestbooks and a translate button in Chat','⭐ Reviews on every game','🎧 Listening parties in Music','📚 Follow manga for new-chapter alerts','🎡 Spin the wheel and see which friends are playing']};
 function whatsNew(){
   let seen='';try{seen=localStorage.getItem('goop-whats-new')||'';localStorage.setItem('goop-whats-new',WHATS_NEW.version);}catch{return;}
   if(seen===WHATS_NEW.version)return;
@@ -12154,7 +12154,7 @@ function whatsNew(){
 setTimeout(whatsNew,1500);
 Object.assign(window,{goopOpenReviews:openReviews,goopJoinListening:joinListening,goopCheckMangaAlerts:checkMangaAlerts});
 {const st=document.createElement('style');st.textContent='.starPick button{font-size:28px;padding:2px 6px;background:none;border:0;color:#fbbf24}.reviewList p{margin:6px 0}'
-  +'.whatsNew{position:fixed;right:16px;bottom:16px;z-index:9000;max-width:min(380px,calc(100vw - 32px));}@media (max-width:640px){.whatsNew{right:8px;bottom:8px;max-width:calc(100vw - 100px);background:var(--panel,#13261a);color:inherit;border:1px solid var(--line,#2f5a3b);border-radius:14px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,0,0,.45);font-size:.92rem}'
+  +'.whatsNew{position:fixed;right:16px;bottom:16px;z-index:9000;max-width:min(380px,calc(100vw - 32px));background:var(--panel,#13261a);color:inherit;border:1px solid var(--line,#2f5a3b);border-radius:14px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,0,0,.45);font-size:.92rem}@media (max-width:640px){.whatsNew{right:8px;bottom:8px;max-width:calc(100vw - 110px)}}'
   +'.whatsNew ul{margin:8px 0;padding-left:18px;max-height:40vh;overflow:auto}.whatsNew li{margin:3px 0}';document.head.append(st);}
 {const st=document.createElement('style');st.textContent='.leaderList{padding-left:24px;line-height:1.8;min-height:40px}'
   +'.weekBox{border-top:1px solid rgba(127,127,127,.3);margin-top:8px}'
@@ -14945,7 +14945,7 @@ window.goopPrograms['game-duel']=function(root,signal){
 (function(){
 if(!document.querySelector('template[data-screen="sports"]')){const t=document.createElement('template');t.dataset.screen='sports';document.body.append(t);}
 const css=document.createElement('style');css.dataset.screen='sports';css.media='not all';
-css.textContent='.sports{display:grid;gap:14px;max-width:1100px;margin:0 auto;padding:8px 4px 40px}.sports h2{margin:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}.sports h2 small{font-size:.8rem;font-weight:400;opacity:.7}'
+css.textContent='.sports{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;max-width:1100px;margin:0 auto;padding:8px 4px 40px}.sports>*{min-width:0}.spTabs{flex-wrap:wrap}.sports h2{margin:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}.sports h2 small{font-size:.8rem;font-weight:400;opacity:.7}'
  +'.spLeagues{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}.spLeagues button{white-space:nowrap;border-radius:999px;padding:7px 12px;flex:none}.spLeagues button[aria-pressed="true"],.spTabs button[aria-pressed="true"]{background:var(--accent,#7c5cff);color:#fff;border-color:transparent}'
  +'.spBar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.spTabs{display:flex;gap:4px}.spTabs button{padding:6px 14px}.spDay{display:flex;gap:6px;align-items:center;margin-left:auto}.spDay strong{min-width:110px;text-align:center}'
  +'.spGames{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}.spGame{border:1px solid rgba(127,127,127,.3);border-radius:12px;padding:10px 12px;display:grid;gap:6px;background:rgba(127,127,127,.07)}'
@@ -14956,7 +14956,10 @@ css.textContent='.sports{display:grid;gap:14px;max-width:1100px;margin:0 auto;pa
  +'.spTable th:nth-child(-n+2),.spTable td:nth-child(-n+2){text-align:left}.spTable tr:nth-child(even) td{background:rgba(127,127,127,.08)}.spTable td img{width:20px;height:20px;object-fit:contain;vertical-align:middle;margin-right:6px}.spTable tr.fav td{background:rgba(242,193,78,.18)}'
  +'.spNews{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}.spNews a{display:grid;gap:6px;text-decoration:none;color:inherit;border:1px solid rgba(127,127,127,.3);border-radius:12px;overflow:hidden;background:rgba(127,127,127,.07)}.spNews a:hover{border-color:var(--accent,#7c5cff)}'
  +'.spNews img{width:100%;aspect-ratio:16/9;object-fit:cover;background:rgba(127,127,127,.2)}.spNews b,.spNews p,.spNews small{margin:0 12px}.spNews p{font-size:.88rem;opacity:.8}.spNews small{opacity:.6;margin-bottom:10px}.spEmpty{opacity:.75;padding:24px;text-align:center}'
- +'@media (max-width:520px){.spDay{margin-left:0;width:100%;justify-content:space-between}.spGames{grid-template-columns:1fr}}';
+ +'.spBtns{display:flex;gap:6px;flex-wrap:wrap}.spBtns button{padding:5px 10px;font-size:.85rem;border-radius:999px}.spBtns .liveBtn{background:#dc2626;color:#fff;border-color:transparent}.spWhere{display:flex;gap:5px;flex-wrap:wrap;align-items:center;font-size:.78rem}.spWhere a,.spWhere span.ch{border:1px solid rgba(127,127,127,.35);border-radius:999px;padding:1px 8px;text-decoration:none;color:inherit;opacity:.9}.spWhere a:hover{border-color:var(--accent,#7c5cff)}'
+ +'.spSection{display:grid;gap:8px}.spSection h3{margin:6px 0 0}.spList{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}.spItem{display:grid;gap:4px;border:1px solid rgba(127,127,127,.3);border-radius:12px;padding:10px 12px;background:rgba(127,127,127,.07);text-decoration:none;color:inherit}.spItem small{opacity:.7}a.spItem:hover,button.spItem:hover{border-color:var(--accent,#7c5cff)}button.spItem{text-align:left;font:inherit;cursor:pointer}'
+ +'@media (max-width:520px){.spTabs button{padding:6px 9px}.spDay{margin-left:0;width:100%;justify-content:space-between}.spGames{grid-template-columns:1fr}}';
+const pcss=document.createElement('style');pcss.textContent='.spPlayer{width:min(960px,96vw);padding:0;border:1px solid rgba(127,127,127,.4);border-radius:14px;background:#000;color:#fff}.spPlayer::backdrop{background:rgba(0,0,0,.75)}.spPlayer iframe{display:block;width:100%;aspect-ratio:16/9;border:0}.spPlayer .bar{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 12px;font-size:.9rem}.spPlayer .bar a{color:#9ecbff}.spPlayer .bar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}';document.head.append(pcss);
 document.head.append(css);
 const LEAGUES=[['nfl','NFL','🏈','football','nfl'],['nba','NBA','🏀','basketball','nba'],['mlb','MLB','⚾','baseball','mlb'],['nhl','NHL','🏒','hockey','nhl'],['ncaaf','College football','🏈','football','college-football'],
   ['ncaab','College basketball','🏀','basketball','mens-college-basketball'],['wnba','WNBA','🏀','basketball','wnba'],['mls','MLS','⚽','soccer','usa.1'],['epl','Premier League','⚽','soccer','eng.1'],
@@ -14975,22 +14978,40 @@ function trimDirect(kind,d){
     if(cs.length===2&&cs.some(x=>x.homeAway)){g.home=side(cs.find(x=>x.homeAway==='home')||cs[0]);g.away=side(cs.find(x=>x.homeAway==='away')||cs[1]);}else g.field=cs.slice(0,10).map(side);
     return g;}).sort((a,b)=>order[a.state]-order[b.state]||a.date.localeCompare(b.date))};
 }
+// Official YouTube channels for each league (live streams and replays they post themselves).
+const CHANNELS={nfl:[['NFL','UCDVYQ4Zhbm3S2dlz7P1GBDg'],['NFL Network','UC_1H9v258pXiyLDaW0R5exw']],nba:[['NBA','UCWJ2lWNubArHWmf3FIHbfcQ'],['NBA on ESPN','UCVSSpcmZD2PwPBqb8yKQKBA']],
+  wnba:[['WNBA','UCO9a_ryN_l7DIDS-VIt-zmw']],mlb:[['MLB','UCoLrcjPV5PbUrUyXq5mjc_A'],['MLB Network','UCnfdlSStduhKXE9Qp9-edsA']],nhl:[['NHL','UCqFMzb-4AUf6WAIbl132QKA']],
+  ncaaf:[['ESPN College Football','UCzRWWsFjqHk1an4OnVPsl9g'],['Big Ten Network','UC4LeRw7pIZ_kseS4Krn_DQA']],ncaab:[['NCAA Championships','UCYbbpwosQ0a2d3ygPpruJ1w'],['Big Ten Network','UC4LeRw7pIZ_kseS4Krn_DQA']],
+  mls:[['Major League Soccer','UCSZbXT5TLLW_i-5W8FZpFsg']],epl:[['Premier League','UCG5qGWdu8nIRZqJ_GgDwQ-w'],['NBC Sports','UCqZQlzSHbVJrwrn5XvzrzcA']],
+  laliga:[['LALIGA','UCTv-XvfzLX3i4IGWAm4sbmA'],['ESPN FC','UC6c1z7bA__85CIWZ_jpCK-Q']],ucl:[['UEFA','UCyGa1YEx9ST66rYrJTGIKOw'],['CBS Sports Golazo','UCET00YnetHT7tOpu12v8jxg']],f1:[['FORMULA 1','UCB_qr75-ydFVKSF9Dmo6izg']]};
+// Free, legal live TV services with sports sections (no account needed; lineups vary by country).
+const FREE_TV=[['Pluto TV','https://pluto.tv/live-tv','Free live TV with ads, including a sports section.'],['Tubi','https://tubitv.com/live','Free live channels with ads, including sports news and highlights.'],
+  ['Samsung TV Plus','https://www.samsungtvplus.com/','Free channels with ads in the browser and on Samsung TVs.'],['The Roku Channel','https://therokuchannel.roku.com/','Free live TV with ads, with sports channels.'],
+  ['Plex','https://watch.plex.tv/live-tv','Free live TV with ads, with a sports category.'],['Xumo Play','https://play.xumo.com/','Free live channels with ads.'],
+  ['CBS Sports HQ','https://www.cbssports.com/live/','Free 24/7 sports news and highlights.']];
+// Broadcasters and the official place to watch them.
+const WHERE=[[/ESPN|ABC|SEC Net|ACC Net|ESPNU|Longhorn/i,'ESPN','https://www.espn.com/watch/'],[/Peacock|NBC|USA Net|Telemundo|Universo/i,'Peacock','https://www.peacocktv.com/'],
+  [/Prime Video|Amazon/i,'Prime Video','https://www.primevideo.com/'],[/MLS Season Pass|Apple/i,'Apple TV','https://tv.apple.com/'],[/Paramount|CBS/i,'Paramount+','https://www.paramountplus.com/'],
+  [/FOX|FS1|FS2|Big Ten|BTN/i,'FOX Sports','https://www.foxsports.com/live'],[/TNT|TBS|truTV|HBO|Max\b/i,'HBO Max','https://www.hbomax.com/'],[/NFL Net|NFL\+/i,'NFL+','https://www.nfl.com/plus/'],
+  [/NBA TV|League Pass/i,'NBA app','https://www.nba.com/watch'],[/MLB Net|MLB\.TV/i,'MLB.TV','https://www.mlb.com/tv'],[/NHL Net/i,'NHL','https://www.nhl.com/'],[/Netflix/i,'Netflix','https://www.netflix.com/'],
+  [/YouTube/i,'YouTube','https://www.youtube.com/'],[/DAZN/i,'DAZN','https://www.dazn.com/'],[/F1 TV/i,'F1 TV','https://f1tv.formula1.com/'],[/fubo/i,'Fubo','https://www.fubo.tv/']];
 window.goopPrograms.sports=function(root,signal){
   const el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e;};
   const button=(l,f,c)=>{const b=el('button',l,c);b.type='button';b.onclick=f;return b;};
   const gw=String(window.GOOP_BACKEND_URL||'').replace(/\/$/,'');
   let league=store.get('goop-sports-league','nfl');if(!LEAGUES.some(l=>l[0]===league))league='nfl';
-  let tab=store.get('goop-sports-tab','scores');if(!['scores','standings','news'].includes(tab))tab='scores';
+  let tab=store.get('goop-sports-tab','scores');if(!['scores','standings','news','watch'].includes(tab))tab='scores';
+  let videos={};const cards=new Map();
   let day=0,timer=0,seq=0;const fav=new Set(store.get('goop-sports-fav',[]));
   const wrap=el('div',null,'sports');root.append(wrap);
   const title=el('h2','Sports');const updated=el('small');title.append(updated);
   const leagues=el('div',null,'spLeagues');leagues.setAttribute('role','group');leagues.setAttribute('aria-label','League');
   const tabs=el('div',null,'spTabs');const dayBox=el('div',null,'spDay');const dayLabel=el('strong');
   const bar=el('div',null,'spBar');bar.append(tabs,dayBox);
-  const body=el('div');const note=el('p','Scores and news from ESPN. Tap a team name to follow it: followed teams are highlighted and shown first.','spMeta');note.style.whiteSpace='normal';
+  const body=el('div');const note=el('p','Scores and news from ESPN. Videos come only from official league, broadcaster and team channels. Tap a team name to follow it: followed teams are highlighted and shown first.','spMeta');note.style.whiteSpace='normal';
   wrap.append(title,leagues,bar,body,note);
   for(const [id,name,icon] of LEAGUES){const b=button(icon+' '+name,()=>{league=id;store.set('goop-sports-league',id);day=0;draw();});b.dataset.league=id;leagues.append(b);}
-  for(const [id,name] of [['scores','Scores'],['standings','Standings'],['news','News']]){const b=button(name,()=>{tab=id;store.set('goop-sports-tab',id);draw();});b.dataset.tab=id;tabs.append(b);}
+  for(const [id,name] of [['scores','Scores'],['watch','Watch'],['standings','Standings'],['news','News']]){const b=button(name,()=>{tab=id;store.set('goop-sports-tab',id);draw();});b.dataset.tab=id;tabs.append(b);}
   const todayBtn=button('Today',()=>{day=0;draw();});dayBox.append(button('◀',()=>{day--;draw();}),dayLabel,button('▶',()=>{day++;draw();}),todayBtn);
   async function load(kind,dates){
     const q=dates?'?dates='+dates:'';
@@ -15002,6 +15023,33 @@ window.goopPrograms.sports=function(root,signal){
     return trimDirect(kind,await r.json());
   }
   const toggleFav=name=>{if(!name)return;fav.has(name)?fav.delete(name):fav.add(name);store.set('goop-sports-fav',[...fav]);draw(true);};
+  function play(v,label){
+    const d=document.createElement('dialog');d.className='spPlayer';
+    const f=document.createElement('iframe');f.src='https://www.youtube-nocookie.com/embed/'+encodeURIComponent(v.id)+'?autoplay=1&rel=0';f.title=v.title||label;
+    f.setAttribute('allow','autoplay; encrypted-media; picture-in-picture; fullscreen');f.setAttribute('allowfullscreen','');
+    const bar=el('div',null,'bar');const t=el('span',(label?label+' · ':'')+(v.title||'')+(v.channel?' — '+v.channel:''));
+    const yt=el('a','Open on YouTube ↗');yt.href='https://www.youtube.com/watch?v='+encodeURIComponent(v.id);yt.target='_blank';yt.rel='noopener noreferrer';
+    bar.append(t,yt,button('Close',()=>d.close()));d.append(f,bar);document.body.append(d);
+    d.addEventListener('close',()=>d.remove());d.addEventListener('click',e=>{if(e.target===d)d.close();});d.showModal();
+  }
+  window.goopSportsPlay=play;
+  function videoButtons(g){
+    const v=videos[g.id];if(!v)return null;const box=el('div',null,'spBtns');
+    if(v.live)box.append(button('🔴 Watch live',()=>play(v.live,'Live'),'liveBtn'));
+    if(v.highlights)box.append(button('▶ Highlights',()=>play(v.highlights,'Highlights')));
+    return box;
+  }
+  function where(tv){
+    const box=el('div',null,'spWhere');const seen=new Set();
+    for(const name of String(tv||'').split(/,\s*/).filter(Boolean)){const w=WHERE.find(x=>x[0].test(name));
+      if(w&&!seen.has(w[1])){seen.add(w[1]);const a=el('a',w[1]+' ↗');a.href=w[2];a.target='_blank';a.rel='noopener noreferrer';a.title=name+' — official app or site';box.append(a);}
+      else if(!w)box.append(el('span',name,'ch'));}
+    if(!box.children.length)return null;box.prepend(el('span','📺 Where to watch:'));return box;
+  }
+  async function loadVideos(dates){
+    if(!gw)return {};
+    try{const r=await fetch(gw+'/api/sports/'+league+'/watch'+(dates?'?dates='+dates:''),{signal});return r.ok?(await r.json()).videos||{}:{};}catch{return {};}
+  }
   function team(s,post){
     const row=el('div',null,'spTeam'+(post&&!s.winner&&s.score!==''?' lost':''));
     const img=el('img');img.alt='';img.loading='lazy';img.onerror=()=>{img.style.visibility='hidden';};if(s.logo)img.src=s.logo;
@@ -15018,7 +15066,8 @@ window.goopPrograms.sports=function(root,signal){
     if(g.home){card.append(team(g.away,g.state==='post'),team(g.home,g.state==='post'));}
     else if(g.field?.length){const ol=el('ol',null,'spField');for(const s of g.field.slice(0,5))ol.append(el('li',s.name));card.append(el('div',g.name||'',''),ol);}
     else card.append(el('div',g.name||''));
-    const meta=[g.tv&&'📺 '+g.tv,g.venue].filter(Boolean).join(' · ');if(meta)card.append(el('div',meta,'spMeta'));
+    const wt=where(g.tv);if(wt)card.append(wt);if(g.venue)card.append(el('div',g.venue,'spMeta'));
+    const vb=videoButtons(g);if(vb)card.append(vb);cards.set(g.id,{card,g});
     if(g.link){const a=el('a','Game details ↗');a.href=g.link;a.target='_blank';a.rel='noopener noreferrer';card.append(a);}
     return card;
   }
@@ -15031,15 +15080,37 @@ window.goopPrograms.sports=function(root,signal){
     dayLabel.textContent=day===0?'Today':day===-1?'Yesterday':day===1?'Tomorrow':d.toLocaleDateString([], {weekday:'short',month:'short',day:'numeric'});
     if(!quiet)body.replaceChildren(el('p','Loading…','spEmpty'));
     try{
-      const data=await load(tab==='scores'?'scoreboard':tab,tab==='scores'&&day!==0?ymd(d):'');
+      const data=await load(tab==='scores'||tab==='watch'?'scoreboard':tab,tab==='scores'&&day!==0?ymd(d):'');
       if(my!==seq||signal.aborted)return;
       updated.textContent='Updated '+new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
       if(tab==='scores'){
         const games=(data.games||[]).slice().sort((a,b)=>{const f=g=>[g.home?.name,g.away?.name].some(n=>fav.has(n))?0:1;return f(a)-f(b);});
-        const grid=el('div',null,'spGames');for(const g of games)grid.append(gameCard(g));
-        body.replaceChildren(games.length?grid:el('p','No games '+(day===0?'today':'on this day')+'. Try another day or league.','spEmpty'));
+        const grid=el('div',null,'spGames');
+        cards.clear();for(const g of games)grid.append(gameCard(g));body.replaceChildren(games.length?grid:el('p','No games '+(day===0?'today':'on this day')+'. Try another day or league.','spEmpty'));
+        if(games.some(g=>g.state!=='pre'))loadVideos(day!==0?ymd(d):'').then(v=>{if(my!==seq||signal.aborted)return;videos=v;for(const {card,g} of cards.values()){card.querySelector('.spBtns')?.remove();const b=videoButtons(g);if(b)card.append(b);}});
         // Keep live games fresh while this screen is open.
         if(games.some(g=>g.state==='in'))timer=setTimeout(()=>{if(!document.hidden&&root.isConnected&&!root.hidden)draw(true);else timer=setTimeout(()=>draw(true),30000);},30000);
+      }else if(tab==='watch'){
+        const games=data.games||[];
+        const sec=(t,...kids)=>{const s=el('div',null,'spSection');s.append(el('h3',t),...kids);return s;};
+        const list=el('div',null,'spList');const now=el('p','Checking official channels…','spMeta');
+        const parts=[sec('On now and just played',now,list)];
+        const ch=el('div',null,'spList');
+        for(const [name,id] of CHANNELS[league]||[]){const a=el('a',null,'spItem');a.href='https://www.youtube.com/channel/'+id+'/streams';a.target='_blank';a.rel='noopener noreferrer';
+          a.append(el('b','▶ '+name+' ↗'),el('small','Official YouTube channel: live streams and replays they post.'));ch.append(a);}
+        parts.push(sec('Official channels',ch));
+        const wl=el('div',null,'spList');const seen=new Set();
+        for(const g of games.filter(g=>g.state!=='post'))for(const name of String(g.tv||'').split(/,\s*/)){const w=WHERE.find(x=>x[0].test(name));if(w&&!seen.has(w[1])){seen.add(w[1]);const a=el('a',null,'spItem');a.href=w[2];a.target='_blank';a.rel='noopener noreferrer';
+          a.append(el('b',w[1]+' ↗'),el('small','Today: '+games.filter(x=>x.state!=='post'&&w[0].test(x.tv||'')).map(x=>x.home?(x.away.abbr||x.away.name)+' @ '+(x.home.abbr||x.home.name):x.name).slice(0,6).join(', ')));wl.append(a);}}
+        if(wl.children.length)parts.push(sec('Where today’s games are on',wl));
+        const ft=el('div',null,'spList');for(const [name,url,desc] of FREE_TV){const a=el('a',null,'spItem');a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.append(el('b',name+' ↗'),el('small',desc));ft.append(a);}
+        parts.push(sec('Free live sports TV',ft),el('p','These are free, legal services; channel lineups vary by country.','spMeta'));
+        body.replaceChildren(...parts);
+        loadVideos('').then(v=>{if(my!==seq||signal.aborted)return;videos=v;
+          for(const g of games){const x=v[g.id];if(!x)continue;const label=g.home?(g.away.name)+' at '+(g.home.name):g.name;
+            for(const [kind,vid] of [['live',x.live],['highlights',x.highlights]])if(vid){const b=el('button',null,'spItem');b.type='button';b.onclick=()=>play(vid,kind==='live'?'Live':'Highlights');
+              b.append(el('b',(kind==='live'?'🔴 Live: ':'▶ Highlights: ')+label),el('small',vid.title+' — '+vid.channel));kind==='live'?list.prepend(b):list.append(b);}}
+          now.textContent=list.children.length?'':'Nothing streaming on official channels right now. Highlights appear here a few hours after games end.';now.hidden=!!list.children.length;});
       }else if(tab==='standings'){
         const box=el('div',null,'spTables');
         for(const g of data.groups||[]){

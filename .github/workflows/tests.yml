@@ -33,6 +33,7 @@ jobs:
           CORS_ORIGINS: '*'
           MOVIES_URL: http://127.0.0.1:9
           GOOP_SPORTS_UPSTREAM: http://127.0.0.1:4599
+          GOOP_YOUTUBE_UPSTREAM: http://127.0.0.1:4599
         run: |
           port=4555
           for t in features extras ftest gtest htest duel economy social media sports; do
@@ -60,7 +61,7 @@ jobs:
         run: GOOP_TEST_URL=http://localhost:4562 node tests/social.mjs
       - name: Reviews, listening parties, ad earnings
         run: GOOP_TEST_URL=http://localhost:4563 node tests/media.mjs
-      - name: Sports scores, news and standings
+      - name: Sports scores, news, standings and official videos
         run: GOOP_TEST_URL=http://localhost:4564 node tests/sports.mjs
       - name: Gateway logs
         if: failure()
