@@ -17,6 +17,7 @@
 import { withStore, one, all, run } from './chat-store.mjs';
 import { fail, rate, clean } from './chat-policy.mjs';
 import { recordWeekly, weekly, payChampions } from './economy.mjs';
+import { reviews, review } from './reviews.mjs';
 
 const SOURCES = new Set(['offline', 'ugs', 'seraph', 'truffled', 'ckv', 'fourgames', 'multiplayer']);
 const DAY = 86400000;
@@ -244,6 +245,8 @@ export async function plays(req, res, pathname) {
     if (action === 'hidden') return await hidden(res);
     if (action === 'top') return await top(res);
     if (action === 'score') { if (req.method !== 'POST') fail(405, 'Method not allowed.'); return await submitScore(req, res); }
+    if (action === 'reviews') { const q = new URL(req.url, 'http://x').searchParams; return send(res, 200, await reviews(validGame({ source: q.get('source'), name: q.get('name') }), q.get('voter'))); }
+    if (action === 'review') { if (req.method !== 'POST') fail(405, 'Method not allowed.'); const d = await readJson(req); return send(res, 200, await review(validGame(d), validVoter(d.voter), d, clientIp(req))); }
     if (action === 'scores') { const q = new URL(req.url, 'http://x').searchParams; return await leaderboard(req, res, q.get('board'), q.get('voter')); }
     if (action === 'hit') {
       if (req.method !== 'POST') fail(405, 'Method not allowed.');

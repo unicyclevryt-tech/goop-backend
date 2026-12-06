@@ -34,11 +34,11 @@ jobs:
           MOVIES_URL: http://127.0.0.1:9
         run: |
           port=4555
-          for t in features extras ftest gtest htest duel economy social; do
+          for t in features extras ftest gtest htest duel economy social media; do
             PORT=$port CHAT_DB_FILE=$RUNNER_TEMP/$t.db node backend/server.mjs > $RUNNER_TEMP/$t.log 2>&1 &
             port=$((port+1))
           done
-          for p in 4555 4556 4557 4558 4559 4560 4561 4562; do
+          for p in 4555 4556 4557 4558 4559 4560 4561 4562 4563; do
             for i in $(seq 30); do curl -sf localhost:$p/api/public-status >/dev/null && break; sleep 1; done
           done
       - name: Chat, ratings, parties and status
@@ -57,6 +57,8 @@ jobs:
         run: GOOP_TEST_URL=http://localhost:4561 node tests/economy.mjs
       - name: Clubs, reminders, guestbooks, ban appeals, spam shield
         run: GOOP_TEST_URL=http://localhost:4562 node tests/social.mjs
+      - name: Reviews, listening parties, ad earnings
+        run: GOOP_TEST_URL=http://localhost:4563 node tests/media.mjs
       - name: Gateway logs
         if: failure()
         run: tail -n 30 $RUNNER_TEMP/*.log

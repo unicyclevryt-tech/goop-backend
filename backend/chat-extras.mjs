@@ -35,6 +35,7 @@ async function shownPresence(uid) {
   const p = x?.presence || 'online';
   return p === 'invisible' ? 'offline' : p;
 }
+const listeningNow = uid => { const p = presence.get(uid); return p?.listening && Date.now() - p.listeningAt < 10 * 60000 ? p.listening : null; };
 const playingNow = uid => { const p = presence.get(uid); return p?.playing && Date.now() - p.playingAt < 15 * 60000 ? p.playing : null; };
 
 // ---------- Called around sending a message ----------
@@ -132,7 +133,7 @@ export async function profileExtras(target, viewer) {
   return {
     pronouns: x.pronouns || '', status: x.status_text || x.status_emoji ? { text: x.status_text || '', emoji: x.status_emoji || '' } : null,
     presence: shown, bannerColor: x.banner_color || null, bannerPicture: !!x.banner_type, cosmetic,
-    ...s, badges, online: shown !== 'offline', playing: shown === 'offline' ? null : playingNow(target.id),
+    ...s, badges, online: shown !== 'offline', playing: shown === 'offline' ? null : playingNow(target.id), listening: shown === 'offline' ? null : listeningNow(target.id),
     look: { color: look.color || null, emoji: look.emoji || null, banner: look.banner || 'none', picture: !!look.avatar_type },
     favGames: look.fav_games ? JSON.parse(look.fav_games) : [],
     friend: !rel ? 'none' : rel.status === 'friends' ? 'friends' : rel.a === viewer ? 'sent' : 'received',
@@ -145,7 +146,7 @@ export async function extrasGet(action, u, can) {
     const rows = await all(`SELECT f.a,f.b,f.status,u.id,u.handle,u.label FROM friends f JOIN users u ON u.id=CASE WHEN f.a=? THEN f.b ELSE f.a END
       WHERE f.a=? OR f.b=? ORDER BY u.handle`, u.id, u.id, u.id);
     const shown = {}; for (const r of rows) shown[r.id] = await shownPresence(r.id);
-    const person = r => ({ id: r.id, handle: r.handle, label: r.label, presence: shown[r.id], online: shown[r.id] !== 'offline', playing: shown[r.id] === 'offline' ? null : playingNow(r.id) });
+    const person = r => ({ id: r.id, handle: r.handle, label: r.label, presence: shown[r.id], online: shown[r.id] !== 'offline', playing: shown[r.id] === 'offline' ? null : playingNow(r.id), listening: shown[r.id] === 'offline' ? null : listeningNow(r.id) });
     return {
       friends: rows.filter(r => r.status === 'friends').map(person),
       incoming: rows.filter(r => r.status === 'pending' && r.b === u.id).map(person),
@@ -210,7 +211,8 @@ export async function extrasPost(action, u, d, can, logMod) {
   if (action === 'presence') {
     const p = presence.get(u.id) || {};
     const game = typeof d.playing === 'string' && d.playing.trim() ? clean(d.playing.slice(0, 80), 'message', 80) : null;
-    Object.assign(p, { at: Date.now(), playing: game, playingAt: game ? Date.now() : 0 });
+    const song = typeof d.listening === 'string' && d.listening.trim() ? clean(d.listening.slice(0, 100), 'message', 100) : null;
+    Object.assign(p, { at: Date.now(), playing: game, playingAt: game ? Date.now() : 0, listening: song, listeningAt: song ? Date.now() : 0 });
     presence.set(u.id, p);
     return {};
   }

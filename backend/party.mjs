@@ -30,6 +30,12 @@ async function body(req) {
 // Only what a follower needs to open the same title: no free text beyond a short title.
 function cleanMedia(m) {
   if (!m || typeof m !== 'object') return null;
+  if (m.type === 'music') {
+    // A listening party: everyone plays the same YouTube video in Goop Music.
+    if (typeof m.id !== 'string' || !/^[\w-]{11}$/.test(m.id)) return null;
+    const text = v => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 120) : '';
+    return { type: 'music', id: m.id, title: text(m.title), artist: text(m.artist) };
+  }
   const type = m.type === 'tv' ? 'tv' : m.type === 'movie' ? 'movie' : null;
   const tmdb = Number(m.id), season = Number(m.season || 0), episode = Number(m.episode || 0);
   if (!type || !Number.isSafeInteger(tmdb) || tmdb < 1) return null;

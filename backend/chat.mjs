@@ -2,6 +2,7 @@ import { alertStaff } from './staff-alerts.mjs';
 import { communityGet, communityPost, communityPublic, goopCommand } from './community.mjs';
 import { economyGet, economyPost } from './economy.mjs';
 import { socialGet, socialPost, banAppeal } from './social.mjs';
+import { adEarnings } from './ads.mjs';
 import { touch, beforeSend, afterSend, pollEnds, savePollEnd, pollOpen, roomExtras, profileExtras, extrasGet, extrasPost, publicInfo, publicProfile, publicImage } from './chat-extras.mjs';
 import { invitation, playerRoute } from './player.mjs';
 import {randomBytes, randomUUID} from 'node:crypto';
@@ -639,6 +640,11 @@ export async function chat(req,res,pathname,origins){
     const key=sessionKey(req);
     if(action==='visit-connection' && req.method==='GET'){
       return connectVisit(key,req.headers['x-goop-visit'],res);
+    }
+    // Ad earnings call Adsterra over the network, so they are fetched without holding the chat database.
+    if(action==='ad-earnings'&&req.method==='GET'){
+      if(!permissions(hasVisit(key,req.headers['x-goop-visit'])).manage)fail(403,'Only co-owners and owners can see ad earnings.');
+      return reply(200,await adEarnings());
     }
     // Messages can carry a picture, so they may be larger.
     const data=req.method==='POST'?await body(req,action.startsWith('messages/')?600000:26000):null;
