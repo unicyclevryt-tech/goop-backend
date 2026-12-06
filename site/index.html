@@ -10952,6 +10952,10 @@ async function goopOpenManga(item){
   const chapters=Array.isArray(listing.chapters)?listing.chapters:[];
   goopMangaChapters=chapters;const content=document.getElementById('goopMangaContent');content.replaceChildren();
   const heading=goopMangaNode('h2',detail.title||goopMangaCurrent.title);content.append(heading);
+  {const key=type+':'+id,f=readJSON('goop-manga-follow',{});if(f[key]){f[key].count=chapters.length;writeJSON('goop-manga-follow',f);}
+   const fb=goopMangaNode('button',f[key]?'🔔 Following':'🔔 Follow for new chapters');fb.title='Get an alert on Home when a new chapter comes out';
+   fb.onclick=()=>{const all=readJSON('goop-manga-follow',{});if(all[key]){delete all[key];fb.textContent='🔔 Follow for new chapters';}else{if(Object.keys(all).length>=30){fb.textContent='You follow 30 already';return;}all[key]={id,type,title:detail.title||goopMangaCurrent.title,count:chapters.length};fb.textContent='🔔 Following';}writeJSON('goop-manga-follow',all);};
+   content.append(fb);}
   const intro=goopMangaNode('div',undefined,'manga-detail');
   const cover=goopMangaImageURL(detail.cover||item.cover);
   if(cover){const img=goopMangaNode('img');img.src=cover;img.alt=detail.title||'Manga cover';img.className='manga-cover';img.loading='lazy';intro.append(img)}
@@ -11177,7 +11181,9 @@ async function goopOpenMusic(track,startMini=false){
  const add=goopMusicText('button','Add to playlist');add.type='button';add.className='btn';add.onclick=()=>addToPlaylist(track);
  const lyricsBox=document.createElement('div');lyricsBox.className='lyrics';lyricsBox.hidden=true;
  const lyrics=goopMusicText('button','Lyrics');lyrics.type='button';lyrics.className='btn';lyrics.onclick=()=>{if(!lyricsBox.hidden&&lyricsBox.childElementCount){lyricsBox.hidden=true;return;}void showLyrics(track,lyricsBox);};
- actions.append(mini,queueBtn,skip,add,lyrics);
+ const partyBtn=goopMusicText('button',goopListen?.role==='host'?'🎧 Party on':'🎧 Listening party');partyBtn.type='button';partyBtn.className='btn';partyBtn.title='Listen together: friends hear the same song at the same time';
+ partyBtn.onclick=()=>{if(goopListen){info.textContent='Listening party code: '+goopListen.id+(goopListen.role==='host'?' (you are the host)':'');return;}void hostListening(info,partyBtn);};
+ actions.append(mini,queueBtn,skip,add,lyrics,partyBtn);
  card.append(actions,lyricsBox);
  if(startMini){overlay.classList.add('mini');mini.textContent='Expand';}
  overlay.append(card);
@@ -11191,6 +11197,7 @@ async function goopOpenMusic(track,startMini=false){
   try{
    videoId=await goopResolveYouTubeVideo(track,title,artist);
    if(!current())return;
+   window.goopMusicNow={videoId,title,artist};
    external.href='https://www.youtube.com/watch?v='+encodeURIComponent(videoId);
    external.hidden=false;
    info.textContent='Loading YouTube player…';
@@ -11212,6 +11219,7 @@ async function goopOpenMusic(track,startMini=false){
       onStateChange:event=>{
        if(!current())return;
        if(event.data===YT.PlayerState.ENDED&&goopMusicQueue.length){const nextTrack=goopMusicQueue.shift();void goopOpenMusic(nextTrack,overlay.classList.contains('mini'));return;}
+       if(event.data===YT.PlayerState.PLAYING)window.goopNowListening={text:title+' — '+artist,at:Date.now()};
        if(event.data===YT.PlayerState.PLAYING)info.textContent='Playing through YouTube'+(goopMusicQueue.length?' · '+goopMusicQueue.length+' up next':'');
        else if(event.data===YT.PlayerState.PAUSED)info.textContent='Paused';
       },
@@ -11324,7 +11332,7 @@ for(const k of fields)$(k).addEventListener('change',updateSettings);
 $('exportSettings').onclick=()=>{let blob=new Blob([JSON.stringify({settings,bookmarks},null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='goop-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 $('clearData').onclick=()=>{if(!confirm('Reset all Goop settings and bookmarks?'))return;settings={...defaults};bookmarks=[];gameCache={};save();syncSettings();renderBookmarks();toast('Goop data reset')};
 
-const standaloneGames=[{"name": "2048"}, {"name": "Snake"}, {"name": "Tic Tac Toe"}, {"name": "Goop Flap"}, {"name": "Minesweeper"}, {"name": "Goop Word"}, {"name": "Sudoku"}, {"name": "Play a friend"}];
+const standaloneGames=[{"name": "2048"}, {"name": "Snake"}, {"name": "Tic Tac Toe"}, {"name": "Goop Flap"}, {"name": "Minesweeper"}, {"name": "Goop Word"}, {"name": "Sudoku"}, {"name": "Play a friend"}, {"name": "Online chess"}, {"name": "Online checkers"}, {"name": "Battleship"}, {"name": "Goop Cards"}, {"name": "Trivia night"}, {"name": "Typing race"}];
 sources.offline={label:'Built-in games',owner:'',file:''};
 const originalShowGames=showGames;
 showGames=async function(q=''){
@@ -11333,13 +11341,14 @@ showGames=async function(q=''){
  const n=$('categoryResults');n.replaceChildren();
  standaloneGames.filter(g=>g.name.toLowerCase().includes(q.toLowerCase())).forEach(g=>{
   n.append(makeResult(g.name,'Plays in Goop','',null,()=>{
-   goopNavigate(builtin[g.name]);
+   openBuiltin(g.name);
   }));
  });
  if(!n.childElementCount)notice('No matching built-in games.');
 };
 
-const builtin={'2048':'game-2048',Snake:'game-snake','Tic Tac Toe':'game-tic-tac-toe','Goop Flap':'game-flap',Minesweeper:'game-mines','Goop Word':'game-word',Sudoku:'game-sudoku','Play a friend':'game-duel'};
+const builtin={'2048':'game-2048',Snake:'game-snake','Tic Tac Toe':'game-tic-tac-toe','Goop Flap':'game-flap',Minesweeper:'game-mines','Goop Word':'game-word',Sudoku:'game-sudoku','Play a friend':'game-duel','Online chess':'game-duel','Online checkers':'game-duel',Battleship:'game-duel','Goop Cards':'game-duel','Trivia night':'game-duel','Typing race':'game-duel'};
+const openBuiltin=name=>{window.goopDuelPick=window.goopDuelTiles?.[name]||'';goopNavigate(builtin[name]);if(window.goopDuelPick)window.dispatchEvent(new Event('goop-duel-pick'));};
 const multiplayer=[{name:'skribbl.io',url:'https://skribbl.io/'},{name:'Gartic Phone',url:'https://garticphone.com/'}];
 sources.multiplayer={label:'Multiplayer'};
 const idOf=g=>JSON.stringify([g.source,g.name]);
@@ -11378,7 +11387,7 @@ function gameTools(host,g,error=()=>''){
   bar.append(star,btn('Invite to Chat',()=>beginGameAction('invite',g)),btn('Report game',()=>beginGameAction('report',g,error())));
   // Thumbs up or down, one per visitor; ratings nudge Trending.
   const up=btn('👍',()=>rateGame(g,1)),down=btn('👎',()=>rateGame(g,-1));up.title='I like this game';down.title='Not for me';
-  up.dataset.rate='1';down.dataset.rate='-1';bar.append(up,down,btn('Ask AI about this game',()=>askAboutGame(g)));
+  up.dataset.rate='1';down.dataset.rate='-1';bar.append(up,down,btn('⭐ Reviews',()=>openReviews(g)),btn('Ask AI about this game',()=>askAboutGame(g)));
   if(g.source==='offline'&&BOARDS_FOR[g.name])bar.append(btn('🏆 Leaderboard',()=>openLeaderboard(g.name)));
   const show=r=>{if(!r)return;up.textContent='👍 '+r.up;down.textContent='👎 '+r.down;up.classList.toggle('primary',r.mine===1);down.classList.toggle('primary',r.mine===-1);};
   bar.showRating=show;
@@ -11390,6 +11399,8 @@ function gameTools(host,g,error=()=>''){
     .then(r=>r.ok?r.json():null).then(show).catch(()=>{});
   host.prepend(bar);refreshStars();
 }
+// Goop coins: rewards wait here until Goop Chat (signed in) collects them.
+window.goopEarn=kind=>{try{const q=JSON.parse(localStorage.getItem('goop-earn-pending')||'[]');q.push(kind);localStorage.setItem('goop-earn-pending',JSON.stringify(q.slice(-15)));}catch{}window.dispatchEvent(new Event('goop-earn'));};
 function visitorId(){
   try{let id=localStorage.getItem('goop-visitor');if(!id){id='v-'+crypto.randomUUID().replace(/-/g,'').slice(0,20);localStorage.setItem('goop-visitor',id);}return id;}
   catch{return 'v-'+Math.random().toString(36).slice(2,14);}
@@ -11483,7 +11494,7 @@ async function openGame(g,roomUrl=''){
   if(!validGame(g))throw Error('This game is unavailable.');
   if(g.source==='offline'){
     if(!Object.hasOwn(builtin,g.name))throw Error('Unknown built-in game.');
-    goopNavigate(builtin[g.name]);return;
+    openBuiltin(g.name);return;
   }
   const list=g.source==='multiplayer'?multiplayer:await catalog(g.source);
   const game=list.find(it=>it.name===g.name);if(!game)throw Error('This game is no longer in its catalog.');
@@ -11645,7 +11656,7 @@ function recordPlay(g){
     if(!validGame(g)||!playsBase())return;
     const seen=read(PLAYED_KEY,{}),key=g.source+'|'+g.name,now=Date.now();
     if(now-(seen[key]||0)<30*60*1000)return;   // one count per game per 30 minutes
-    seen[key]=now;bumpStat('plays',g.source+'|'+g.name);
+    seen[key]=now;bumpStat('plays',g.source+'|'+g.name);window.goopEarn?.('play');
     for(const k of Object.keys(seen))if(now-seen[k]>86400000)delete seen[k];
     try{localStorage.setItem(PLAYED_KEY,JSON.stringify(seen))}catch{}
     const body=JSON.stringify({source:g.source,name:g.name});
@@ -11715,7 +11726,7 @@ function homeSection(id,title,after){
   let sec=$(id);if(sec)return sec;
   sec=document.createElement('section');sec.id=id;sec.hidden=true;
   const h=document.createElement('h2');h.textContent=title;const shelf=document.createElement('div');shelf.className='shelf';
-  sec.append(h,shelf);(after&&$(after)||$('favorites')).after(sec);return sec;
+  sec.append(h,shelf);(after&&$(after)||$('favorites')).after(sec);scheduleHomeLayout();return sec;
 }
 // ----- Game of the day: the same pick for everyone today -----
 async function drawGameOfDay(){
@@ -11872,7 +11883,8 @@ async function openOwnDomain(){
     record('CNAME',info.cname,'For DNS providers that allow CNAMEs (FreeDNS usually does not). Follows the server if its address changes.'),
     p('Wait a few minutes, then open your domain. If you use Cloudflare, set the record to "DNS only" (grey cloud).'));
 }
-function drawTools(){
+function drawTools(){drawToolStrip();}
+function drawOldTools(){
   const sec=homeSection('homeTools','Tools','favorites');
   sec.querySelector('.shelf').replaceChildren(chip('Notes','Your scratch pad',openNotes),chip('Calculator','Quick maths',openCalculator),chip('Timer','Countdown or stopwatch',openTimer),chip('Achievements','See what you have earned',openAchievements),chip('Shortcuts','Keys for everything',shortcutHelp),chip('Your own link','Point your domain at Goop',openOwnDomain));
   sec.hidden=false;
@@ -12019,18 +12031,143 @@ async function openLeaderboard(name){
     const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'Could not submit (HTTP '+r.status+')');draw(d);toast('Score submitted');
   });
   const note=document.createElement('small');note.className='muted';note.textContent='Scores are kept per device. Be fair: obviously fake scores are removed.';
-  body.append(pick,list,mine,nameBox,submit,note);
+  const weekBox=document.createElement('div');weekBox.className='weekBox';
+  body.append(pick,list,mine,weekBox,nameBox,submit,note);
   function draw(d){
     list.replaceChildren(...(d.top.length?d.top.map(x=>{const li=document.createElement('li');li.textContent=x.name+' — '+showScore(d.board,x.score);return li;}):[Object.assign(document.createElement('li'),{textContent:'No scores yet. Be the first!'})]));
     const best=Number(localStorage.getItem('goop-best:'+d.board)||0);
     mine.textContent='Your best on this device: '+(best?showScore(d.board,best):'none yet')+(d.mine?' · on the board: '+showScore(d.board,d.mine.score):'');
+    weekBox.replaceChildren();
+    if(d.week){
+      const left=Math.max(0,d.week.endsAt-Date.now()),days=Math.floor(left/86400000),hours=Math.floor(left%86400000/3600000);
+      const h=document.createElement('h4');h.textContent='🏆 Weekly tournament · ends in '+(days?days+'d ':'')+hours+'h';weekBox.append(h);
+      if(d.week.champion){const c=document.createElement('p');c.textContent='Last week’s champion: '+d.week.champion.name+' ('+showScore(d.board,d.week.champion.score)+')';weekBox.append(c);}
+      const ol=document.createElement('ol');ol.className='leaderList';
+      ol.append(...(d.week.top.length?d.week.top.map(x=>Object.assign(document.createElement('li'),{textContent:x.name+' — '+showScore(d.board,x.score)})):[Object.assign(document.createElement('li'),{textContent:'No scores this week yet.'})]));
+      const n=document.createElement('small');n.className='muted';n.textContent='Resets every Monday. The winner gets 100 Goop coins and a trophy badge if they are signed in to Goop Chat on this device.';
+      weekBox.append(ol,n);
+    }
   }
   async function load(){list.replaceChildren(Object.assign(document.createElement('li'),{textContent:'Loading…'}));
     try{const r=await fetch(playsBase()+'/api/plays/scores?board='+encodeURIComponent(pick.value)+'&voter='+visitorId(),{signal:AbortSignal.timeout(15000)});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);draw(d);}
     catch(e){list.replaceChildren(Object.assign(document.createElement('li'),{textContent:'Could not load the leaderboard: '+e.message}));}}
   pick.onchange=load;void load();
 }
-{const st=document.createElement('style');st.textContent='.leaderList{padding-left:24px;line-height:1.8;min-height:40px}';document.head.append(st);}
+// ---- Goop reviews: stars and a short comment on any game ----
+async function openReviews(g){
+  const body=openDialog('⭐ Reviews: '+g.name);
+  const sum=document.createElement('p'),list=document.createElement('div');list.className='reviewList';
+  const stars=document.createElement('div');stars.className='starPick';let pick=0;
+  const text=document.createElement('textarea');text.className='field';text.rows=2;text.maxLength=300;text.placeholder='What did you think? (optional)';
+  const nameBox=document.createElement('input');nameBox.className='field';nameBox.maxLength=20;nameBox.placeholder='Your name';try{nameBox.value=localStorage.getItem('goop-party-name')||''}catch{}
+  const paint=()=>[...stars.children].forEach((b,i)=>b.textContent=i<pick?'★':'☆');
+  for(let i=1;i<=5;i++){const b=btn('☆',()=>{pick=i;paint();});b.title=i+' star'+(i>1?'s':'');stars.append(b);}
+  const q='source='+encodeURIComponent(g.source)+'&name='+encodeURIComponent(g.name)+'&voter='+visitorId();
+  const draw=d=>{
+    sum.textContent=d.count?'★ '+d.average.toFixed(1)+' out of 5 from '+d.count+' review'+(d.count>1?'s':''):'No reviews yet. Be the first!';
+    list.replaceChildren(...d.reviews.map(r=>{const p=document.createElement('p');p.textContent='★'.repeat(r.stars)+'☆'.repeat(5-r.stars)+' '+r.label+': '+r.text;return p;}));
+    if(d.mine){pick=d.mine.stars;text.value=d.mine.text||'';paint();}
+  };
+  const save=btn('Save review',async()=>{
+    if(!pick)throw Error('Pick 1 to 5 stars.');
+    try{localStorage.setItem('goop-party-name',nameBox.value.trim())}catch{}
+    const r=await fetch(playsBase()+'/api/plays/review',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({source:g.source,name:g.name,voter:visitorId(),stars:pick,text:text.value.trim(),label:nameBox.value.trim()})});
+    const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'HTTP '+r.status);draw(d);toast('Review saved');
+  });
+  body.append(sum,stars,nameBox,text,save,list);
+  try{const r=await fetch(playsBase()+'/api/plays/reviews?'+q,{signal:AbortSignal.timeout(12000)});const d=await r.json();if(!r.ok)throw Error(d.error);draw(d);}catch(e){sum.textContent='Could not load reviews: '+e.message;}
+}
+// ---- Listening parties: everyone hears the same song at the same moment ----
+let goopListen=null;
+const listenAPI=path=>String(window.GOOP_BACKEND_URL||'').replace(/\/$/,'')+path;
+function stopListening(){if(goopListen){clearInterval(goopListen.timer);goopListen=null;}}
+async function hostListening(info,button){
+  const now=window.goopMusicNow;if(!now?.videoId){info.textContent='Wait for the song to load first.';return;}
+  try{
+    const r=await fetch(listenAPI('/api/party'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({media:{type:'music',id:now.videoId,title:now.title,artist:now.artist}})});
+    const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);
+    stopListening();
+    goopListen={role:'host',id:d.id,timer:setInterval(()=>{
+      const p=goopYouTubePlayer,n=window.goopMusicNow;
+      if(!document.getElementById('goopMusicOverlay')){stopListening();return;}
+      if(!p?.getCurrentTime||!n)return;
+      void fetch(listenAPI('/api/party/'+d.id),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hostKey:d.hostKey,t:p.getCurrentTime()||0,playing:p.getPlayerState?.()===1,media:{type:'music',id:n.videoId,title:n.title,artist:n.artist}})}).catch(()=>{});
+    },3000)};
+    const link=location.href.split('#')[0]+'#listen/'+d.id;
+    try{await navigator.clipboard.writeText('Join my Goop listening party: '+link+' (or Home → 🎧 Listening party, code '+d.id+')');}catch{}
+    info.textContent='🎧 Listening party code: '+d.id+' (invite copied). Friends hear what you play.';button.textContent='🎧 Party on';
+  }catch(e){info.textContent='Could not start a listening party: '+e.message;}
+}
+async function joinListening(code){
+  const get=async()=>{const r=await fetch(listenAPI('/api/party/'+encodeURIComponent(code)),{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);return d;};
+  let s=await get();if(s.media?.type!=='music')throw Error('That code is a watch party. Join it from Movies.');
+  stopListening();
+  let song=s.media.id;await goopOpenMusic({id:song,title:s.media.title,artist:s.media.artist});
+  goopListen={role:'guest',id:code,timer:setInterval(async()=>{
+    if(!document.getElementById('goopMusicOverlay')){stopListening();return;}
+    try{
+      s=await get();
+      if(s.media.id!==song){stopListening();void joinListening(code).catch(e=>toast('Listening party ended: '+e.message));return;}   // the host changed song
+      const p=goopYouTubePlayer;if(!p?.getCurrentTime)return;
+      const target=s.t+(s.playing?(Date.now()-s.at)/1000:0);
+      if(Math.abs((p.getCurrentTime()||0)-target)>2.5)p.seekTo(target,true);
+      const st=p.getPlayerState?.();if(s.playing&&st!==1)p.playVideo();else if(!s.playing&&st===1)p.pauseVideo();
+    }catch(e){toast('Listening party ended: '+e.message);stopListening();}
+  },2000)};
+  toast('🎧 Joined the listening party. Press Play if your browser asks.');
+}
+function joinListeningPrompt(){
+  const code=prompt('Listening party code from your friend:');if(!code)return;
+  void joinListening(code.trim()).catch(e=>toast('Could not join: '+e.message));
+}
+setTimeout(()=>{const m=location.hash.match(/^#listen\/([\w-]{4,20})$/);if(m)void joinListening(m[1]).catch(e=>toast('Could not join: '+e.message));},2500);
+// ---- Manga alerts: followed manga with new chapters show on Home ----
+async function checkMangaAlerts(){
+  const follow=readJSON('goop-manga-follow',{}),keys=Object.keys(follow);if(!keys.length)return;
+  const fresh=[];
+  if(Date.now()-Number(readJSON('goop-manga-checked',0))>3*3600000){
+    writeJSON('goop-manga-checked',Date.now());
+    for(const k of keys.slice(0,30)){const f=follow[k];
+      try{const l=await fetchJson(goopMangaEndpoint(goopMangaRoute(f.type,f.id,'chapters')));const n=Array.isArray(l.chapters)?l.chapters.length:0;if(n>f.count)f.fresh=n-f.count;}catch{}}
+    const now=readJSON('goop-manga-follow',{});for(const k of keys)if(now[k]&&follow[k].fresh)now[k].fresh=follow[k].fresh;writeJSON('goop-manga-follow',now);
+  }
+  for(const k of Object.keys(readJSON('goop-manga-follow',{}))){const f=readJSON('goop-manga-follow',{})[k];if(f.fresh)fresh.push(f);}
+  if(!fresh.length)return;
+  const sec=homeSection('mangaAlerts','📚 New manga chapters','homeTools');
+  sec.querySelector('.shelf').replaceChildren(...fresh.map(f=>chip(f.title,f.fresh+' new chapter'+(f.fresh>1?'s':''),()=>{const all=readJSON('goop-manga-follow',{});const key=f.type+':'+f.id;if(all[key]){delete all[key].fresh;writeJSON('goop-manga-follow',all);}void goopOpenManga({id:f.id,title:f.title});})));
+  sec.hidden=false;
+  toast('📚 '+fresh.length+' manga you follow '+(fresh.length>1?'have':'has')+' new chapters');
+}
+setTimeout(()=>void checkMangaAlerts(),6000);
+// ---- What's new: a small card after Goop updates ----
+const WHATS_NEW={version:'2026-12-06',items:['🧹 A cleaner Home: games first, the rest tucked away (⚙️ Customize Home)','🪙 Goop coins and a cosmetic shop in Chat, plus level rewards','🏆 Weekly tournaments on every built-in game leaderboard','♟️ Online chess, checkers, battleship, Goop Cards, trivia night and typing races (Games → Built-in games)','🏛️ Clubs, /remind, profile guestbooks and a translate button in Chat','⭐ Reviews on every game','🎧 Listening parties in Music','📚 Follow manga for new-chapter alerts','🎡 Spin the wheel and see which friends are playing']};
+function whatsNew(){
+  let seen='';try{seen=localStorage.getItem('goop-whats-new')||'';localStorage.setItem('goop-whats-new',WHATS_NEW.version);}catch{return;}
+  if(seen===WHATS_NEW.version)return;
+  let tourDone=true;try{tourDone=!!localStorage.getItem('goop-tour-done');}catch{}
+  if(!tourDone)return;   // brand new visitors get the tour instead
+  const card=document.createElement('div');card.className='whatsNew';card.setAttribute('role','status');
+  const h=document.createElement('strong');h.textContent='✨ What’s new in Goop';
+  const ul=document.createElement('ul');for(const t of WHATS_NEW.items){const li=document.createElement('li');li.textContent=t;ul.append(li);}
+  const x=btn('Got it',()=>card.remove());card.append(h,ul,x);document.body.append(card);
+}
+setTimeout(whatsNew,1500);
+Object.assign(window,{goopOpenReviews:openReviews,goopJoinListening:joinListening,goopCheckMangaAlerts:checkMangaAlerts});
+{const st=document.createElement('style');st.textContent='.starPick button{font-size:28px;padding:2px 6px;background:none;border:0;color:#fbbf24}.reviewList p{margin:6px 0}'
+  +'.whatsNew{position:fixed;right:16px;bottom:16px;z-index:9000;max-width:min(380px,calc(100vw - 32px));background:var(--panel,#13261a);color:inherit;border:1px solid var(--line,#2f5a3b);border-radius:14px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,0,0,.45);font-size:.92rem}'
+  +'.whatsNew ul{margin:8px 0;padding-left:18px;max-height:40vh;overflow:auto}.whatsNew li{margin:3px 0}';document.head.append(st);}
+{const st=document.createElement('style');st.textContent='.leaderList{padding-left:24px;line-height:1.8;min-height:40px}'
+  +'.weekBox{border-top:1px solid rgba(127,127,127,.3);margin-top:8px}'
+  +'.rainbowName{background:linear-gradient(90deg,#f87171,#fbbf24,#4ade80,#60a5fa,#c084fc,#f87171);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent!important;animation:goopRainbow 4s linear infinite}'
+  +'@keyframes goopRainbow{to{background-position:200% 0}}'
+  +'.fx-glow{box-shadow:inset 0 0 40px rgba(255,255,255,.45)}'
+  +'.fx-sparkle,.fx-snow{position:relative;overflow:hidden}'
+  +'.fx-sparkle::after,.fx-snow::after{content:"";position:absolute;inset:0;pointer-events:none;background-image:radial-gradient(2px 2px at 20% 30%,#fff,transparent),radial-gradient(2px 2px at 70% 60%,#fff,transparent),radial-gradient(1.5px 1.5px at 40% 80%,#fff,transparent),radial-gradient(1.5px 1.5px at 85% 20%,#fff,transparent);animation:goopTwinkle 2s ease-in-out infinite alternate}'
+  +'.fx-snow::after{background-size:60px 60px;animation:goopSnow 5s linear infinite}'
+  +'@keyframes goopTwinkle{from{opacity:.3}to{opacity:1}}@keyframes goopSnow{from{background-position:0 0}to{background-position:10px 60px}}'
+  +'.shopGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.shopItem{border:1px solid rgba(127,127,127,.35);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:4px}.shopItem.on{border-color:#4ade80}'
+  +'.cosBadge{margin-left:4px}';
+  document.head.append(st);}
 
 // ================= Profiles: one Discord-style card, used in chat and for profile links =================
 const BANNERS={aurora:'linear-gradient(135deg,#1d6b52,#3b2a7a)',sunset:'linear-gradient(135deg,#7a2b2b,#3a1240)',ocean:'linear-gradient(135deg,#05628a,#04121c)',space:'radial-gradient(circle at 70% 30%,#26305e,#090b17)',forest:'linear-gradient(135deg,#14532d,#06301a)'};
@@ -12060,6 +12197,7 @@ window.goopRenderProfile=function(p,{bannerSrc,avatarSrc}={}){
   body.append(el('div',[p.handle?'@'+p.handle:'',p.pronouns].filter(Boolean).join(' · '),'psub'));
   if(p.status&&(p.status.text||p.status.emoji))body.append(el('div',(p.status.emoji?p.status.emoji+' ':'')+(p.status.text||''),'pstatus'));
   if(p.playing)body.append(el('div','🎮 Playing '+p.playing,'pplaying'));
+  if(p.listening)body.append(el('div','🎵 Listening to '+p.listening,'pplaying'));
   const section=(title,content)=>{if(!content)return;const s=el('div',null,'psection');s.append(el('h4',title));if(typeof content==='string')s.append(el('p',content));else s.append(content);body.append(s);};
   section('About me',p.bio||'');
   section('Member since',p.joined?new Date(p.joined).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}):'');
@@ -12068,6 +12206,12 @@ window.goopRenderProfile=function(p,{bannerSrc,avatarSrc}={}){
   if(p.roles?.length){const r=el('div',null,'pchips');for(const x of p.roles)r.append(el('span',x,'pchip'));section('Roles',r);}
   if(p.badges?.length){const r=el('div',null,'pchips');for(const x of p.badges)r.append(el('span',x,'pchip'));section('Badges',r);}
   if(p.favGames?.length){const r=el('div',null,'pchips');for(const g of p.favGames){const b=el('button',g.name,'pchip pgame');b.type='button';b.onclick=()=>window.goopOpenInvite?.(g);r.append(b);}section('Favorite games',r);}
+  const cos=p.cosmetic||{};
+  if(cos.frame)av.style.boxShadow='0 0 0 4px '+cos.frame;
+  if(cos.effect)banner.classList.add('fx-'+cos.effect);
+  const h3=body.querySelector('h3');
+  if(cos.color==='rainbow')h3.classList.add('rainbowName');else if(cos.color)h3.style.color=cos.color;
+  if(cos.badge)h3.append(' '+cos.badge);
   card.append(banner,av,body);return card;
 };
 // Opening a profile link: /u/name on the Goop server, or #u/name anywhere else.
@@ -12163,7 +12307,7 @@ function drawChallenge(){
     if(c.lower?score>0&&score<=c.target:score>=c.target){
       const yesterday=new Date(Date.now()-86400000).toISOString().slice(0,10);
       s.streak=s.done===yesterday?(s.streak||0)+1:1;s.done=dayKey();writeJSON('goop-challenge',s);
-      toast('🎯 Daily challenge complete! Streak: '+s.streak);bumpStat('challenges');drawChallenge();
+      toast('🎯 Daily challenge complete! Streak: '+s.streak+' · +20 Goop coins in chat');window.goopEarn?.('challenge');bumpStat('challenges');drawChallenge();
     }
   };
   ACHIEVEMENTS.push(['challenger','Challenger','Finish 5 daily challenges',x=>(x.challenges||0)>=5]);
@@ -12242,6 +12386,128 @@ void (async()=>{
   },true);
 })();
 buildExtrasSettings();applyLook();drawTools();drawSavedTabs();
+// ================= Home layout: categories first, a few rows, the rest under "More for you" =================
+const HOME_ROWS={recents:'Continue playing',dailyChallenge:'Daily challenge',watching:'Continue watching',friendsPlaying:'Friends are playing',
+  gameOfDay:'Game of the day',favorites:'Favorite games',savedTabs:'Tabs from last time',watchlist:'Your watchlist',reading:'Continue reading',
+  trending:'Trending this week',topRated:'Top rated',homeEvents:'Upcoming events'};
+const LAYOUT_KEY='goop-home-layout',SHOWN_ROWS=3;
+const homeLayout=()=>{const l=readJSON(LAYOUT_KEY,{});return {order:Array.isArray(l.order)?l.order:[],hidden:Array.isArray(l.hidden)?l.hidden:[]};};
+// var (not let): rows created earlier in start-up call scheduleHomeLayout before this line runs.
+var rowsBox,moreBox,layoutTimer;
+function rowTitle(id){return HOME_ROWS[id]||document.getElementById(id)?.querySelector('h2')?.textContent||id;}
+function allRowIds(){
+  const lay=homeLayout(),collections=[...document.querySelectorAll('section[id^="homeCollection"]')].map(s=>s.id);
+  return [...new Set([...lay.order,...Object.keys(HOME_ROWS),...collections])].filter(id=>document.getElementById(id)?.tagName==='SECTION');
+}
+function layoutHome(){
+  if(!rowsBox)return;
+  const lay=homeLayout(),more=moreBox.querySelector('.moreRows');let shown=0,extra=0;
+  for(const id of allRowIds()){
+    const s=document.getElementById(id),off=lay.hidden.includes(id);s.classList.toggle('userHidden',off);
+    const visible=!s.hidden&&!off;
+    if(visible&&shown<SHOWN_ROWS){rowsBox.append(s);shown++;}else{more.append(s);if(visible)extra++;}
+  }
+  moreBox.hidden=!extra;moreBox.querySelector('summary').textContent='More for you ('+extra+')';
+}
+function scheduleHomeLayout(){clearTimeout(layoutTimer);layoutTimer=setTimeout(layoutHome,60);}
+function customizeHome(){
+  const body=openDialog('Customize Home');
+  const intro=document.createElement('p');intro.className='muted';intro.textContent='The first '+SHOWN_ROWS+' rows that have something in them show on Home; the rest are under "More for you". Move rows up or down, or switch them off.';
+  const list=document.createElement('div');list.className='layoutList';
+  const draw=()=>{
+    const lay=homeLayout(),ids=allRowIds();
+    list.replaceChildren(...ids.map((id,i)=>{
+      const row=document.createElement('div');row.className='layoutRow';
+      const on=document.createElement('input');on.type='checkbox';on.checked=!lay.hidden.includes(id);on.setAttribute('aria-label','Show '+rowTitle(id));
+      on.onchange=()=>{const l=homeLayout();l.order=allRowIds();l.hidden=on.checked?l.hidden.filter(x=>x!==id):[...l.hidden,id];writeJSON(LAYOUT_KEY,l);layoutHome();};
+      const name=document.createElement('span');name.textContent=rowTitle(id);
+      const move=d=>()=>{const l=homeLayout(),o=allRowIds(),j=i+d;if(j<0||j>=o.length)return;[o[i],o[j]]=[o[j],o[i]];l.order=o;writeJSON(LAYOUT_KEY,l);layoutHome();draw();};
+      const up=btn('↑',move(-1)),down=btn('↓',move(1));up.disabled=i===0;down.disabled=i===ids.length-1;up.title='Move up';down.title='Move down';
+      row.append(on,name,up,down);return row;
+    }));
+  };
+  body.append(intro,list,btn('Reset to normal',()=>{writeJSON(LAYOUT_KEY,{});layoutHome();draw();}));draw();
+}
+// ----- Spin the wheel: a random pick from your favorites, recent games or the catalog -----
+async function spinWheel(){
+  const body=openDialog('Spin the wheel');
+  let pool=favorites.length>=2?favorites:recent.length>=2?recent:[];
+  if(pool.length<2){try{const list=await catalog('ugs');pool=[...list].sort(()=>Math.random()-.5).slice(0,8).map(g=>({source:'ugs',name:g.name}));}catch{}}
+  pool=pool.slice(0,10);
+  if(pool.length<2){body.append(document.createTextNode('Favorite a few games first, then spin!'));return;}
+  const c=document.createElement('canvas');c.width=c.height=320;c.className='wheel';const ctx=c.getContext('2d');
+  const note=document.createElement('p');note.className='muted';note.textContent=favorites.length>=2?'Spinning your favorite games.':recent.length>=2?'Spinning your recent games.':'Spinning 8 random games.';
+  const out=document.createElement('p');out.className='wheelWinner';
+  const colors=['#2f8f4e','#1d6b52','#3b2a7a','#7a2b2b','#05628a','#a37f1a','#5b2a7a','#14532d','#7a4b2b','#2a5b7a'];
+  let angle=0;
+  const draw=()=>{const n=pool.length,seg=2*Math.PI/n;ctx.clearRect(0,0,320,320);
+    pool.forEach((g,i)=>{ctx.beginPath();ctx.moveTo(160,160);ctx.arc(160,160,150,angle+i*seg,angle+(i+1)*seg);ctx.fillStyle=colors[i%colors.length];ctx.fill();
+      ctx.save();ctx.translate(160,160);ctx.rotate(angle+(i+.5)*seg);ctx.fillStyle='#fff';ctx.font='bold 13px Lexend,system-ui';ctx.textAlign='right';ctx.fillText(g.name.slice(0,18),140,5);ctx.restore();});
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(300,150);ctx.lineTo(320,160);ctx.lineTo(300,170);ctx.fill();};
+  draw();
+  let spinning=false;
+  const spin=btn('Spin!',()=>{if(spinning)return;spinning=true;out.textContent='';const total=8+Math.random()*6,start=performance.now(),from=angle;
+    const step=t=>{const k=Math.min(1,(t-start)/3000),ease=1-Math.pow(1-k,3);angle=from+total*ease*2*Math.PI;draw();
+      if(k<1)return requestAnimationFrame(step);
+      spinning=false;const n=pool.length,seg=2*Math.PI/n,at=((2*Math.PI-(angle%(2*Math.PI)))%(2*Math.PI));const g=pool[Math.floor(at/seg)%n];
+      out.replaceChildren(document.createTextNode('🎉 '+g.name+'  '),btn('Play it',()=>{$('playerDialog').close();void openGame(lite(g));}));};
+    requestAnimationFrame(step);});
+  spin.classList.add('primary');body.append(note,c,spin,out);
+}
+// ----- Friends are playing (filled in by Goop Chat while you're signed in) -----
+function drawFriendsPlaying(){
+  const sec=homeSection('friendsPlaying','Friends are playing','recents');
+  const list=(window.goopFriendsPlaying||[]).filter(f=>f.playing);
+  sec.querySelector('.shelf').replaceChildren(...list.map(f=>chip(f.playing,f.label,async()=>{const g=await findGame({name:f.playing});if(g)await openGame(g);else toast(f.label+' is playing something Goop can’t open here.');})));
+  sec.hidden=!list.length;scheduleHomeLayout();
+}
+addEventListener('goop-friends',drawFriendsPlaying);
+// ----- Small tools strip and back-to-top -----
+function drawToolStrip(){
+  if($('toolStrip'))return;
+  const strip=document.createElement('div');strip.className='toolStrip';strip.id='toolStrip';
+  for(const [label,title,run] of [['📝 Notes','Your scratch pad',openNotes],['🧮 Calculator','Quick maths',openCalculator],['⏱️ Timer','Countdown or stopwatch',openTimer],
+    ['🎡 Spin','Spin the wheel for a game',spinWheel],['🏆 Achievements','What you have earned',openAchievements],['🔗 Your own link','Point your domain at Goop',openOwnDomain],
+    ['⌨️ Shortcuts','Keys for everything',shortcutHelp],['🎧 Listening party','Join a friend’s listening party',joinListeningPrompt],['⚙️ Customize Home','Choose which rows show',customizeHome]]){
+    const b=btn(label,run);b.title=title;strip.append(b);
+  }
+  $('categories').after(strip);
+}
+function setupHomeLayout(){
+  const cats=$('categories');if(!cats||rowsBox)return;
+  ($('universalResults')||$('homeSearchForm')).after(cats);cats.classList.add('compactTiles');
+  drawToolStrip();
+  rowsBox=document.createElement('div');rowsBox.id='homeRows';
+  moreBox=document.createElement('details');moreBox.id='homeMore';moreBox.hidden=true;
+  const sum=document.createElement('summary');const more=document.createElement('div');more.className='moreRows';moreBox.append(sum,more);
+  try{moreBox.open=localStorage.getItem('goop-home-more')==='open';}catch{}
+  moreBox.addEventListener('toggle',()=>{try{localStorage.setItem('goop-home-more',moreBox.open?'open':'')}catch{}});
+  $('toolStrip').after(rowsBox,moreBox);
+  new MutationObserver(scheduleHomeLayout).observe($('home'),{subtree:true,attributes:true,attributeFilter:['hidden']});
+  const top=document.createElement('button');top.type='button';top.className='toTop';top.textContent='↑';top.title='Back to top';top.hidden=true;
+  top.onclick=()=>scrollTo({top:0,behavior:'smooth'});document.body.append(top);
+  addEventListener('scroll',()=>{top.hidden=scrollY<700;},{passive:true});
+  layoutHome();
+}
+{
+  const st=document.createElement('style');
+  // Goop's Home styles use strong !important rules, so these match them in strength.
+  const H='html body #goopPage .home #categories.compactTiles';
+  st.textContent=H+'{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(128px,1fr))!important;gap:8px!important;margin:12px 0 10px!important}'
+   +H+' .tile{grid-column:auto!important;grid-row:auto!important;min-height:0!important;height:auto!important;padding:10px 12px!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;gap:10px!important}'
+   +H+' .tile .detail{display:none!important}'+H+' .tile .ico{width:32px!important;height:32px!important;min-width:32px!important;margin:0!important}'+H+' .tile .ico svg{width:20px!important;height:20px!important}'
+   +H+' .tile .name,'+H+' .t-games .name{font-size:15px!important;font-weight:700!important;letter-spacing:0!important}'
+   +'html body #goopPage .home .hero-title{margin-bottom:6px!important}'
+   +'.toolStrip{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}.toolStrip .btn{padding:5px 10px;font-size:.86rem}'
+   +'#homeRows section,#homeMore section{margin:10px 0}#homeRows h2,#homeMore h2{font-size:1.05rem;margin:4px 0 6px}'
+   +'#homeMore{margin:8px 0 18px;border:1px solid var(--line,#2a3a30);border-radius:12px;padding:6px 12px}#homeMore summary{cursor:pointer;font-weight:600;padding:6px 0}'
+   +'section.userHidden{display:none!important}.layoutList{display:grid;gap:4px;margin:8px 0}.layoutRow{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center}.layoutRow .btn{padding:2px 9px}'
+   +'.wheel{display:block;margin:8px auto;max-width:100%}.wheelWinner{font-size:1.2rem;font-weight:700;text-align:center;min-height:1.5em}'
+   +'.toTop{position:fixed;right:18px;bottom:18px;z-index:50;width:44px;height:44px;border-radius:50%;border:1px solid var(--line,#2a3a30);background:var(--panel,#0f1a14);color:inherit;font-size:20px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35)}';
+  document.head.append(st);
+}
+setupHomeLayout();
+
 setTimeout(()=>{void drawGameOfDay();void drawTopRated();},0);
 setTimeout(()=>showTour(),1200);
 
@@ -12895,7 +13161,7 @@ $('authForm').onsubmit=async e=>{
     if(continuation && err.message==='Sign-in expired. Start again.')mode('signin');
     if(usernameOnly && err.status===400 && err.message==='Invalid input.'){
       errorText('authError','Enter your account password to sign in.');$('password').focus();
-    }else errorText('authError',err.message);
+    }else{errorText('authError',err.message);if(err.status===403&&/banned/i.test(err.message))showAppeal();}
   }
   finally{$('submitAuth').disabled=$('authSwitch').disabled=$('forgot').disabled=false;}
 };
@@ -13064,13 +13330,16 @@ async function refreshMessages(){
       row.dataset.messageId=m.id;
       const author=node('strong',m.label);author.classList.add('author');author.title='Show profile';author.onclick=()=>profileCard(m.handle||m.uid).catch(e=>feedback(e.message));
       if(m.pinned)row.append(node('span','📌','pinMark'));
-      time.dateTime=date.toISOString();row.append(avatarFor(m,res.looks?.[m.uid]),author);if(m.handle && m.label!==m.handle)row.append(node('small','@'+m.handle));
+      const cos=res.looks?.[m.uid]?.cosmetic;if(cos?.color==='rainbow')author.classList.add('rainbowName');else if(cos?.color)author.style.color=cos.color;
+      const av=avatarFor(m,res.looks?.[m.uid]);if(cos?.frame)av.style.boxShadow='0 0 0 2px '+cos.frame;
+      time.dateTime=date.toISOString();row.append(av,author);if(cos?.badge)row.append(node('span',cos.badge,'cosBadge'));if(m.handle && m.label!==m.handle)row.append(node('small','@'+m.handle));
       for(const role of m.roles||[])row.append(node('span',role,'roleBadge'));
       row.append(time);
       if(m.edited)row.append(node('small','(edited)','edited'));
       if(can('kick')&&selection?.type==='text')row.append(button(m.pinned?'Unpin':'Pin',async()=>{await api('pin',{room,message:m.id,pinned:!m.pinned});messageKey='';await refreshMessages();}));
       if(!$('compose').hidden)row.append(button('Reply',()=>startReply(room,m)));
       if(replyCounts[m.id])row.append(button('🧵 '+replyCounts[m.id]+(replyCounts[m.id]===1?' reply':' replies'),()=>openThread(m)));
+      if(m.text&&m.uid!==user.id)row.append(button('Translate',()=>translateMessage(row,m.text)));
       row.append(button(isSaved(m.id)?'Saved ✓':'Save',()=>{toggleSaved(room,m);messageKey='';void refreshMessages();}));
       if(m.uid===user.id && !m.invite && Date.now()-m.time<5*60000)row.append(button('Edit',()=>editMessage(room,m)));
       if(m.uid!==user.id){row.append(button('Report',async()=>{await api('report',{room,message:m.id});feedback('Report sent to the channel admins.');}));}
@@ -13255,7 +13524,7 @@ async function summarize(){
   for(const [label,title,run] of [['📌','Pinned messages',()=>showPins().catch(e=>feedback(e.message))],['🔎','Search this channel',searchMessages],['✨','Summarize recent messages with Goop AI',()=>summarize()]]){
     const b=button(label,run);b.title=title;b.setAttribute('aria-label',title);tools.append(b);
   }
-  for(const [label,title,run,id] of [['❔','Chat commands',()=>showCommands()],['💾','Saved messages',()=>showSaved()],['👥','Friends',()=>showFriends().catch(e=>feedback(e.message))],['🏆','Chat leaderboard',()=>showLeaderboard().catch(e=>feedback(e.message))],['🛡️','Staff dashboard',()=>staffDashboard().catch(e=>feedback(e.message)),'goopDashBtn']]){
+  for(const [label,title,run,id] of [['❔','Chat commands',()=>showCommands()],['💾','Saved messages',()=>showSaved()],['👥','Friends',()=>showFriends().catch(e=>feedback(e.message))],['🏆','Chat leaderboard',()=>showLeaderboard().catch(e=>feedback(e.message))],['🪙','Goop coins and shop',()=>showShop().catch(e=>feedback(e.message))],['🏛️','Clubs',()=>showClubs().catch(e=>feedback(e.message))],['🛡️','Staff dashboard',()=>staffDashboard().catch(e=>feedback(e.message)),'goopDashBtn']]){
     const b=button(label,run);b.title=title;b.setAttribute('aria-label',title);if(id){b.id=id;b.hidden=true;}tools.append(b);
   }
   $('room').parentElement.insertBefore(tools,$('connection'));
@@ -13318,6 +13587,10 @@ async function runCommand(input){
       await api('messages/'+selection.id,{poll:{question:parts[0],options:parts.slice(1,7)},nonce:crypto.randomUUID()});$('text').value='';messageKey='';await refreshMessages();return null;}
     case 'goop':{const r=await api('goop-command',{args:arg});showPrivate('/goop '+arg,r.answer);$('text').value='';return null;}
     case 'help':case 'commands':showCommands();$('text').value='';return null;
+    case 'remind':{const m=arg.match(/^(\d+(?:\.\d+)?)\s*(m|min|mins|minutes?|h|hr|hrs|hours?|d|days?)\s+(.+)$/i);if(!m)throw Error('Use /remind 10m take a break (m = minutes, h = hours, d = days)');
+      const n=Number(m[1]),unit=m[2][0].toLowerCase(),minutes=unit==='d'?n*1440:unit==='h'?n*60:n;
+      const r=await api('remind',{minutes,text:m[3]});showPrivate('/remind '+arg,'⏰ OK! I’ll remind you '+new Date(r.at).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'})+': '+m[3]);$('text').value='';return null;}
+    case 'reminders':showReminders().catch(e=>feedback(e.message));$('text').value='';return null;
     default:throw Error('Unknown command. Type /help to see them all.');
   }
 }
@@ -13326,7 +13599,7 @@ const COMMANDS=[
   ['/roll','/roll 2d6','Roll dice (like 1d20 or 2d6)'],['/coinflip','/coinflip','Flip a coin'],['/8ball','/8ball ','Ask the magic 8-ball a question'],
   ['/poll','/poll Question | answer | answer','Start a poll'],['/me','/me ','Say what you are doing'],['/shrug','/shrug','¯\\_(ツ)_/¯'],['/tableflip','/tableflip','(╯°□°)╯︵ ┻━┻'],
   ['/goop status','/goop status','Is Goop working? (only you see the answer)'],['/goop top','/goop top','Top games this week'],['/goop leaderboard','/goop leaderboard','Most active chatters this week'],
-  ['/goop events','/goop events','Upcoming events'],['/goop link','/goop link','Goop\u2019s links'],['/goop profile','/goop profile ','Someone\u2019s level and profile link'],['/help','/help','Show this list'],
+  ['/goop events','/goop events','Upcoming events'],['/goop link','/goop link','Goop\u2019s links'],['/goop profile','/goop profile ','Someone\u2019s level and profile link'],['/remind','/remind 10m ','Remind yourself later (like 10m, 2h or 1d)'],['/reminders','/reminders','Your reminders'],['/help','/help','Show this list'],
 ];
 function useCommand(fill){$('text').value=fill;hideCommandList();$('text').focus();}
 function showCommands(){
@@ -13395,6 +13668,151 @@ async function showLeaderboard(){
   table('Most active this week',r.week,x=>x.messages+' messages');table('Highest levels',r.levels,x=>'level '+x.level+' · '+x.xp+' XP');
   wrap.append(node('small','You earn 1 XP for each message. Levels get further apart as you go.','hint'));
 }
+// ---- Clubs: groups anyone can start, with their own posts ----
+async function showClubs(){
+  const wrap=dialog('Clubs');const r=await api('clubs');
+  if(!$('tools').open||$('toolTitle').textContent!=='Clubs')return;
+  wrap.append(node('p','Clubs are groups for things you like: a game, a show, a hobby. Join one or start your own.','hint'));
+  const list=node('div',undefined,'clubList');
+  for(const c of r.clubs){const b=button((c.emoji?c.emoji+' ':'')+c.name+' · '+c.members+' member'+(c.members===1?'':'s')+(c.mine?' ✓':''),()=>openClub(c.id).catch(e=>feedback(e.message)));b.title=c.about;list.append(b);}
+  if(!r.clubs.length)list.append(node('p','No clubs yet. Start the first one!','hint'));
+  wrap.append(list,node('h4','Start a club'));
+  actionForm(wrap,'Create club',f=>{const name=field(f,'Name');name.maxLength=40;const emoji=field(f,'Emoji (optional)');emoji.maxLength=4;const about=field(f,'What is it about?');about.maxLength=300;
+    return async()=>{const c=await api('club-create',{name:name.value,emoji:emoji.value,about:about.value});await openClub(c.id);};});
+}
+async function openClub(id){
+  const wrap=dialog('Club');const r=await api('club/'+encodeURIComponent(id));
+  if(!$('tools').open||$('toolTitle').textContent!=='Club')return;
+  const c=r.club;
+  wrap.append(node('h3',(c.emoji?c.emoji+' ':'')+c.name),node('p',c.about||'','hint'),node('small','Started by '+c.owner+' · '+c.members+' member'+(c.members===1?'':'s'),'hint'));
+  const acts=node('div',undefined,'gameActions');
+  if(!c.mine)acts.append(button('Join club',async()=>{await api('club-join',{club:id});await openClub(id);}));
+  else if(!c.isOwner)acts.append(button('Leave club',async()=>{await api('club-join',{club:id,leave:true});await showClubs();}));
+  if(c.isOwner||can('kick'))acts.append(button('Delete club',async()=>{if(!confirm('Delete '+c.name+' and all its posts?'))return;await api('club-delete',{club:id});await showClubs();}));
+  acts.append(button('All clubs',()=>showClubs().catch(e=>feedback(e.message))));
+  wrap.append(acts);
+  if(c.mine){const f=node('form',undefined,'clubPost');const t=node('textarea');t.maxLength=1000;t.rows=2;t.placeholder='Post to '+c.name+'…';const s=button('Post',null);s.type='submit';f.append(t,s);
+    f.onsubmit=async e=>{e.preventDefault();try{await api('club-post',{club:id,text:t.value});await openClub(id);}catch(err){feedback(err.message);}};wrap.append(f);}
+  const posts=node('div',undefined,'clubPosts');
+  for(const p of r.posts){const a=node('article',undefined,'message');const who=node('strong',p.label);who.className='author';who.onclick=()=>profileCard(p.handle).catch(e=>feedback(e.message));
+    a.append(who,node('time',new Date(p.time).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})),richText(p.text));
+    if(p.canDelete)a.append(button('Delete',async()=>{await api('club-delete',{club:id,post:p.id});await openClub(id);}));posts.append(a);}
+  if(!r.posts.length)posts.append(node('p',c.mine?'No posts yet. Say hi!':'Join to post here.','hint'));
+  wrap.append(posts,node('small','Members: '+r.members.map(m=>m.label).join(', '),'hint'));
+}
+// ---- Reminders (/remind) ----
+async function showReminders(){
+  const wrap=dialog('Reminders');const r=await api('reminders');
+  if(!$('tools').open||$('toolTitle').textContent!=='Reminders')return;
+  for(const x of r.due)wrap.append(node('p','⏰ '+x.text));
+  const ul=node('ul');for(const x of r.upcoming){const li=node('li',new Date(x.at).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'})+' — '+x.text+' ');li.append(button('Cancel',async()=>{await api('remind-cancel',{id:x.id});await showReminders();}));ul.append(li);}
+  if(!r.upcoming.length)ul.append(node('li','No reminders. Type /remind 10m something in any channel.'));
+  wrap.append(ul);
+}
+async function checkReminders(){
+  if(!token)return;
+  try{const r=await api('reminders');for(const x of r.due){showPrivate('⏰ Reminder','⏰ '+x.text);feedback('⏰ '+x.text);try{if(Notification.permission==='granted'&&document.hidden)new Notification('Goop reminder',{body:x.text});}catch{}}}catch{}
+}
+{const t=setInterval(()=>void checkReminders(),30000);signal.addEventListener('abort',()=>clearInterval(t),{once:true});}
+// ---- Profile guestbook ----
+async function drawGuestbook(wrap,handle,key){
+  let r;try{r=await api('guestbook/'+encodeURIComponent(handle));}catch{return;}
+  if(!$('tools').open||$('toolTitle').textContent!=='Profile')return;
+  const box=node('div',undefined,'guestbook');box.append(node('h4','📖 Guestbook'));
+  if(handle!==user.handle){const f=node('form',undefined,'clubPost');const t=node('input');t.maxLength=300;t.placeholder='Write something nice…';const s=button('Sign',null);s.type='submit';f.append(t,s);
+    f.onsubmit=async e=>{e.preventDefault();try{await api('guestbook-sign',{handle,text:t.value});await newProfileCard(key);}catch(err){feedback(err.message);}};box.append(f);}
+  for(const g of r.entries){const a=node('p');a.append(node('strong',g.label+': '),g.text+' ',node('small',new Date(g.time).toLocaleDateString(),'hint'));
+    if(g.canDelete)a.append(' ',button('✕',async()=>{await api('guestbook-delete',{id:g.id});await newProfileCard(key);}));box.append(a);}
+  if(!r.entries.length)box.append(node('p',handle===user.handle?'Nobody has signed your guestbook yet.':'Be the first to sign!','hint'));
+  wrap.append(box);
+}
+// ---- Translate a message, on this device ----
+async function translateMessage(row,text){
+  const want=(navigator.language||'en').slice(0,2);
+  let out=row.querySelector('.translation');if(!out){out=node('p','Translating…','translation hint');row.append(out);}
+  try{
+    if('Translator' in self){
+      let from='';
+      if('LanguageDetector' in self){const d=await LanguageDetector.create();from=(await d.detect(text))[0]?.detectedLanguage||'';}
+      if(from&&from===want){out.textContent='This is already in your language.';return;}
+      if(from&&(await Translator.availability({sourceLanguage:from,targetLanguage:want}))!=='unavailable'){
+        const tr=await Translator.create({sourceLanguage:from,targetLanguage:want});out.textContent='🌐 '+await tr.translate(text);return;}
+    }
+    const ask=goopAI();const lang=new Intl.DisplayNames(['en'],{type:'language'}).of(want)||'English';
+    const a=await ask('Translate this chat message into '+lang+'. Reply with only the translation.\n\n'+text.slice(0,500),t=>{out.textContent='🌐 '+t;});
+    out.textContent='🌐 '+a.text.trim();
+  }catch(e){out.textContent='Could not translate here. Translating needs Chrome’s built-in translator or a browser that can run Goop AI ('+e.message+').';}
+}
+// ---- Ban appeals ----
+function showAppeal(){
+  let box=document.getElementById('goopAppeal');if(box)box.remove();
+  box=node('div',undefined,'appealBox');box.id='goopAppeal';
+  const t=node('textarea');t.rows=3;t.maxLength=1000;t.placeholder='Why should the ban be lifted? Be honest and polite.';
+  const out=node('p','','hint');
+  const send=async text=>{
+    const res=await fetch(new URL('/api/chat/appeal',base),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('username').value.trim(),password:$('password').value,...(text?{text}:{})})});
+    const d=await res.json().catch(()=>({}));if(!res.ok)throw Error(d.error||'HTTP '+res.status);return d;
+  };
+  const check=async()=>{try{const d=await send();out.textContent=d.appeal?'Your appeal is '+d.appeal.status+(d.appeal.reply?'. Staff said: '+d.appeal.reply:'.'):'You have not appealed yet.';if(!d.banned)out.textContent+=' Your account is not banned any more: sign in!';}catch(e){out.textContent=e.message;}};
+  box.append(node('h3','Appeal this ban'),t,button('Send appeal',async()=>{try{await send(t.value.trim());out.textContent='Appeal sent. Staff will review it. Check back later.';t.value='';}catch(e){out.textContent=e.message;}}),button('Check my appeal',check),out);
+  $('authError').after(box);void check();
+}
+async function showAppeals(){
+  const wrap=dialog('Ban appeals');const r=await api('appeals');
+  if(!$('tools').open||$('toolTitle').textContent!=='Ban appeals')return;
+  for(const a of r.appeals){
+    const box=node('div',undefined,'appealItem');
+    box.append(node('strong',a.label+' (@'+a.handle+') · '+a.status),node('p',a.text),node('small','Sent '+new Date(a.time).toLocaleString()+(a.status==='open'?' · banned '+(a.until?'until '+new Date(a.until).toLocaleDateString():'permanently'):a.reply?' · reply: '+a.reply:''),'hint'));
+    if(a.status==='open'){const reply=node('input');reply.placeholder='Reply (optional)';reply.maxLength=300;
+      box.append(reply,button('Lift ban',async()=>{await api('appeal-decide',{id:a.id,accept:true,reply:reply.value});await showAppeals();}),button('Keep ban',async()=>{await api('appeal-decide',{id:a.id,accept:false,reply:reply.value});await showAppeals();}));}
+    wrap.append(box);
+  }
+  if(!r.appeals.length)wrap.append(node('p','No appeals.','hint'));
+}
+{const st=document.createElement('style');st.textContent='.clubList{display:grid;gap:6px}.clubList button{text-align:left}.clubPost{display:flex;gap:6px;margin:8px 0}.clubPost textarea,.clubPost input{flex:1}.clubPosts{display:grid;gap:4px;margin:8px 0}'
+  +'.guestbook{border-top:1px solid rgba(127,127,127,.3);margin-top:10px;padding-top:6px}.translation{font-style:italic;flex-basis:100%}.appealBox{display:grid;gap:6px;margin-top:12px;text-align:left}.appealItem{border:1px solid rgba(127,127,127,.3);border-radius:8px;padding:8px;margin:6px 0;display:grid;gap:4px}';document.head.append(st);}
+// ---- Goop coins and the cosmetic shop (coins are earned, never bought) ----
+async function showShop(){
+  const wrap=dialog('Goop coins');const w=await api('wallet');
+  if(!$('tools').open||$('toolTitle').textContent!=='Goop coins')return;
+  const t=w.earnedToday||{};
+  wrap.append(node('h3','🪙 '+w.coins+' coins · level '+w.level));
+  wrap.append(node('p','Earn coins: 1 per message ('+(t.message||0)+'/'+w.caps.message.cap+' today) · 2 per game played ('+(t.play||0)+'/'+w.caps.play.cap+') · 20 for the daily challenge · 5 for visiting each day · 25 × your level when you level up · 100 for winning a weekly tournament.','hint'));
+  const names={color:'Name colours',frame:'Avatar frames',effect:'Profile banner effects',badge:'Chat badges'};
+  for(const kind of Object.keys(names)){
+    wrap.append(node('h4',names[kind]));const grid=node('div',undefined,'shopGrid');
+    const items=w.items.filter(i=>i.kind===kind);
+    for(const i of items){
+      const box=node('div',undefined,'shopItem'+(i.equipped?' on':''));const title=node('strong',i.name);
+      if(kind==='color'){if(i.value==='rainbow')title.classList.add('rainbowName');else title.style.color=i.value;}
+      if(kind==='frame')title.style.textDecoration='underline 3px '+i.value;
+      box.append(title,node('small',i.level?(i.owned?'Unlocked at level '+i.level:'🔒 Reaches level '+i.level):i.owned?'Owned':i.price+' coins','hint'));
+      const act=async(path,data,msg)=>{await api(path,data);feedback(msg);messageKey='';await showShop();};
+      if(i.equipped)box.append(button('Take off',()=>act('equip',{kind,item:null},'Taken off.').catch(e=>feedback(e.message))));
+      else if(i.owned)box.append(button('Use',()=>act('equip',{item:i.id},i.name+' is on.').catch(e=>feedback(e.message))));
+      else if(!i.level){const b=button('Buy',()=>act('buy',{item:i.id},'Bought '+i.name+'. Press Use to put it on.').catch(e=>feedback(e.message)));b.disabled=w.coins<i.price;box.append(b);}
+      grid.append(box);
+    }
+    wrap.append(grid);
+  }
+  wrap.append(node('small','Coins cannot be bought with money, and have no value outside Goop.','hint'));
+}
+async function collectCoins(){
+  if(!token)return;
+  let q=[];try{q=JSON.parse(localStorage.getItem('goop-earn-pending')||'[]');localStorage.removeItem('goop-earn-pending');}catch{}
+  let got=0;for(const kind of q){try{got+=(await api('claim',{kind})).got||0;}catch{}}
+  if(got)feedback('🪙 +'+got+' Goop coins');
+}
+window.addEventListener('goop-earn',()=>void collectCoins(),{signal});
+{
+  const original=afterSignIn;afterSignIn=async(...a)=>{
+    const r=await original(...a);
+    try{const v=localStorage.getItem('goop-visitor');if(v)void api('link-visitor',{visitor:v}).catch(()=>{});}catch{}
+    try{const d=new Date().toISOString().slice(0,10);if(localStorage.getItem('goop-login-coins')!==d){localStorage.setItem('goop-login-coins',d);const q=JSON.parse(localStorage.getItem('goop-earn-pending')||'[]');q.push('login');localStorage.setItem('goop-earn-pending',JSON.stringify(q));}}catch{}
+    void collectCoins();
+    return r;
+  };
+}
 // ---- Your look: emoji or picture, colour, banner, favourite games ----
 function lookEditor(){
   const box=node('div',undefined,'lookEditor');box.append(node('h4','Your look'));
@@ -13420,7 +13838,7 @@ function lookEditor(){
 let presenceTimer=0;
 async function afterSignIn(){
   clearInterval(presenceTimer);
-  const beat=()=>{const now=window.goopNowPlaying;void api('presence',{playing:now&&Date.now()-now.at<15*60000?now.name:''}).catch(()=>{});};
+  const beat=()=>{const now=window.goopNowPlaying,song=window.goopNowListening;void api('presence',{listening:song&&Date.now()-song.at<10*60000&&document.getElementById('goopMusicOverlay')?song.text:'',playing:now&&Date.now()-now.at<15*60000?now.name:''}).catch(()=>{});};
   beat();presenceTimer=setInterval(()=>{if(token)beat();},60000);signal.addEventListener('abort',()=>clearInterval(presenceTimer),{once:true});
   try{const r=await api('emojis');emojiNames=new Set(r.emojis||[]);messageKey='';}catch{}
   try{
@@ -13447,6 +13865,17 @@ async function staffDashboard(){
     const s=node('div');s.append(node('strong',String(n)),node('small',l));stats.append(s);}
   wrap.append(stats);
   if(d.openReports&&can('reports'))wrap.append(button('Review reports',()=>$('review').click()));
+  if(can('tempBan'))wrap.append(button('Ban appeals',()=>showAppeals().catch(e=>feedback(e.message))));
+  if(can('manage')){const ads=node('div');wrap.append(ads);void api('ad-earnings').then(a=>{
+    ads.append(node('h4','Ad earnings (Adsterra)'));
+    if(!a.configured){ads.append(node('p','Not set up. Put GOOP_ADSTERRA_TOKEN=your token in the server’s .env (Adsterra → Profile → API → Generate token), then restart the gateway.','hint'));return;}
+    if(a.error){ads.append(node('p',a.error,'hint'));return;}
+    const $$=v=>'$'+v.toFixed(2);
+    ads.append(node('p','Today '+$$(a.today)+' · last 7 days '+$$(a.week)+' · last 30 days '+$$(a.month)+' · '+a.impressions.toLocaleString()+' impressions'));
+    const t=node('div',undefined,'dashTable');t.append(node('strong','Day'),node('strong','Impressions'),node('strong','Earned'));
+    for(const x of a.days.slice().reverse())t.append(node('span',x.date),node('span',x.impressions.toLocaleString()),node('span',$$(x.revenue)));
+    ads.append(t);
+  }).catch(e=>ads.append(node('p','Ad earnings: '+e.message,'hint')));}
   const gb=b=>b>=1e9?(b/1e9).toFixed(2)+' GB':b>=1e6?(b/1e6).toFixed(1)+' MB':Math.round(b/1e3)+' KB';
   if(d.usage){
     wrap.append(node('h4','Data sent to visitors'));
@@ -13548,6 +13977,7 @@ async function newProfileCard(key){
     if(p.friend){const label={none:'Add friend',sent:'Request sent (cancel)',received:'Accept friend request',friends:'Remove friend'}[p.friend];
       row.append(button(label,async()=>{await api('friend',{handle:p.handle,op:p.friend==='received'?'accept':p.friend==='none'?'add':'remove'});await newProfileCard(key);}));}
   }
+  if(p.handle)void drawGuestbook(wrap,p.handle,key);
   if(p.handle)row.append(button('Copy profile link',async()=>{const base=String(window.GOOP_BACKEND_URL||location.origin).replace(/\/$/,'');await navigator.clipboard.writeText(base+'/u/'+encodeURIComponent(p.handle));feedback('Profile link copied.');}));
   wrap.append(row);
 }
@@ -13639,6 +14069,15 @@ async function showParties(){
   for(const [label,title,run] of [['📅','Events',()=>showEvents().catch(e=>feedback(e.message))],['🎬','Live watch parties',()=>showParties().catch(e=>feedback(e.message))]]){
     const b=button(label,run);b.title=title;b.setAttribute('aria-label',title);tools?.insertBefore(b,tools.firstChild);
   }
+}
+
+// ---------- Tell Home what friends are playing (for its "Friends are playing" row) ----------
+{
+  let friendsTimer=0;
+  const share=async()=>{if(!token)return;try{const f=await api('friends');window.goopFriendsPlaying=f.friends.filter(x=>x.playing).map(x=>({label:x.label,handle:x.handle,playing:x.playing}));dispatchEvent(new Event('goop-friends'));}catch{}};
+  const startSharing=()=>{clearInterval(friendsTimer);void share();friendsTimer=setInterval(share,60000);};
+  signal.addEventListener('abort',()=>clearInterval(friendsTimer),{once:true});
+  const original=afterSignIn;afterSignIn=async(...a)=>{startSharing();return original(...a);};
 }
 // Polls: 📊 next to the message box.
 const pollButton=node('button','📊','composeTool');pollButton.type='button';pollButton.title='Start a poll';pollButton.setAttribute('aria-label','Start a poll');
@@ -14282,66 +14721,223 @@ window.goopPrograms['game-sudoku']=function(root,signal){
 };
 })();
 
-/* ===== Play a friend: online Tic-Tac-Toe and Connect 4 ===== */
+/* ===== Play a friend: online games (Tic-Tac-Toe, Connect 4, chess, checkers, battleship, Goop Cards, trivia night, typing race) ===== */
 (function(){
 window.goopBuiltinGames=Object.assign(window.goopBuiltinGames||{},{'game-duel':'Play a friend'});
 const base=(document.querySelector('style[data-screen="game-2048"]')||{}).textContent||'';
 if(!document.querySelector('template[data-screen="game-duel"]')){const t=document.createElement('template');t.dataset.screen='game-duel';document.body.append(t);}
 const css=document.createElement('style');css.dataset.screen='game-duel';css.media='not all';
 css.textContent=base+'.duel{display:grid;justify-items:center;gap:10px}.duel .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;align-items:center}'
+ +'.dgames{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;width:min(680px,100%)}.dgames button{padding:12px 8px;font-size:1rem}.dgames small{display:block;opacity:.75;font-weight:400}'
  +'.dboard{display:grid;gap:6px;user-select:none}.dboard button{width:84px;height:84px;font-size:44px;font-weight:800;padding:0;border-radius:10px}'
  +'.dboard.c4{gap:4px;background:#1d3d8f;padding:8px;border-radius:12px}.dboard.c4 button{width:46px;height:46px;border-radius:50%;background:#0b1630;border:0}'
  +'.dboard.c4 .p0{background:#f2c14e}.dboard.c4 .p1{background:#e5484d}.dboard .win{outline:3px solid #86efac;outline-offset:-3px}.dboard.ttt .p0{color:#86efac}.dboard.ttt .p1{color:#f2a3c4}'
- +'.dcode{font-size:2rem;letter-spacing:.2em;font-weight:800}@media (max-width:420px){.dboard.c4 button{width:38px;height:38px}.dboard button{width:72px;height:72px}}';
+ +'.dboard.sq8{gap:0;border:3px solid #5b4630;border-radius:6px}.dboard.sq8 button{width:min(11vw,58px);height:min(11vw,58px);border-radius:0;border:0;font-size:min(8vw,40px);font-weight:400;line-height:1;color:#111}'
+ +'.dboard.sq8 .lt{background:#efd9b4}.dboard.sq8 .dk{background:#a9784e}.dboard.sq8 .sel{box-shadow:inset 0 0 0 4px #2563eb}.dboard.sq8 .dest{box-shadow:inset 0 0 0 4px #22c55e}.dboard.sq8 .last{filter:brightness(1.15) saturate(1.3)}.dboard.sq8 .chk{background:#ef4444}'
+ +'.dboard.sq8 .wp{color:#fff;text-shadow:0 0 2px #000,0 0 1px #000}.dboard.sq8 .bp{color:#111}'
+ +'.piece{display:inline-grid;place-items:center;width:78%;height:78%;border-radius:50%;font-size:min(6vw,26px);box-shadow:inset 0 -4px 0 rgba(0,0,0,.35)}.piece.r{background:#dc2626;color:#fde68a}.piece.k{background:#1f2937;color:#fde68a}'
+ +'.dboard.sea{gap:2px;background:#0c4a6e;padding:4px;border-radius:8px}.dboard.sea button{width:min(7.5vw,32px);height:min(7.5vw,32px);border-radius:3px;background:#0369a1;font-size:16px;border:0}'
+ +'.dboard.sea .ship{background:#64748b}.dboard.sea .hit{background:#dc2626}.dboard.sea .miss{background:#7dd3fc}.dboard.sea .sunk{background:#7f1d1d}.seas{display:flex;gap:18px;flex-wrap:wrap;justify-content:center}'
+ +'.card{display:inline-grid;place-items:center;width:58px;height:84px;border-radius:9px;border:3px solid #fff;font-size:24px;font-weight:800;color:#fff;box-shadow:0 2px 6px rgba(0,0,0,.4);padding:0}'
+ +'.card.r{background:#dc2626}.card.y{background:#eab308}.card.g{background:#16a34a}.card.b{background:#2563eb}.card.w{background:conic-gradient(#dc2626 0 25%,#eab308 0 50%,#16a34a 0 75%,#2563eb 0)}.card:disabled{opacity:.45}.hand{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;max-width:680px}'
+ +'.topcard{transform:scale(1.25);margin:12px}.answers{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:min(620px,100%)}.answers button{padding:14px;font-size:1rem}.answers .right{background:#16a34a;color:#fff}.answers .wrong{background:#dc2626;color:#fff}'
+ +'.ptable{border-collapse:collapse}.ptable td{padding:2px 10px}.race{width:min(680px,100%);display:grid;gap:6px}.race .bar{height:10px;background:rgba(127,127,127,.3);border-radius:5px;overflow:hidden}.race .bar span{display:block;height:100%;background:#22c55e}'
+ +'.passage{font:1.15rem/1.6 ui-monospace,monospace;background:rgba(127,127,127,.15);padding:12px;border-radius:8px;width:min(680px,100%)}.passage .ok{color:#22c55e}.passage .bad{background:#dc2626;color:#fff}.raceInput{width:min(680px,100%);font:1.1rem ui-monospace,monospace;padding:10px}'
+ +'.dcode{font-size:2rem;letter-spacing:.2em;font-weight:800}@media (max-width:420px){.dboard.c4 button{width:38px;height:38px}.dboard.ttt button{width:72px;height:72px}}';
 document.head.append(css);
+const GAMES={ttt:['Tic-Tac-Toe','❌⭕','2 players'],c4:['Connect 4','🟡🔴','2 players'],chess:['Chess','♟️','2 players'],checkers:['Checkers','🔴⚫','2 players'],
+  ships:['Battleship','🚢','2 players'],cards:['Goop Cards','🃏','2–4 players · match colours and symbols'],trivia:['Trivia night','❓','2–8 players · 10 questions'],typing:['Typing race','⌨️','2–8 players']};
+// Tiles in Built-in games that open a game directly.
+window.goopDuelTiles={'Online chess':'chess','Online checkers':'checkers','Battleship':'ships','Goop Cards':'cards','Trivia night':'trivia','Typing race':'typing'};
 window.goopPrograms['game-duel']=function(root,signal){
   const el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e;};
-  const button=(l,f)=>{const b=el('button',l);b.type='button';b.onclick=f;return b;};
+  const button=(l,f,c)=>{const b=el('button',l,c);b.type='button';b.onclick=f;return b;};
   const api=String(window.GOOP_BACKEND_URL||'').replace(/\/$/,'')+'/api/duel';
   const box=el('div',null,'duel');root.append(box);
-  let me=null,state=null,timer=0;
+  let me=null,state=null,timer=0,info=el('p'),pick=null,fleet=null;
   const myName=()=>{try{return localStorage.getItem('goop-party-name')||'Player'}catch{return 'Player'}};
   async function call(path,data){
     const r=await fetch(api+path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{cache:'no-store'});
     const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'HTTP '+r.status);return d;
   }
-  function lobby(msg=''){
-    clearInterval(timer);me=null;state=null;
+  const send=async data=>{try{state=await call('/'+me.id+'/move',{key:me.key,...data});draw();}catch(e){info.textContent=e.message;}};
+  function lobby(msg='',preset=''){
+    clearInterval(timer);me=null;state=null;pick=null;fleet=null;
     const name=el('input');name.value=myName();name.maxLength=20;name.placeholder='Your name';
     const save=()=>{try{localStorage.setItem('goop-party-name',name.value.trim()||'Player')}catch{}};
     const code=el('input');code.placeholder='Friend’s code';code.maxLength=6;code.style.textTransform='uppercase';code.style.width='9em';
-    const info=el('p',msg);
+    info=el('p',msg);
     const create=game=>async()=>{save();try{const d=await call('',{game,name:name.value.trim()});me={id:d.id,key:d.key,seat:0};state=d;play();}catch(e){info.textContent=e.message;}};
     const join=async()=>{save();const id=code.value.trim().toUpperCase();if(!/^[A-F0-9]{6}$/.test(id)){info.textContent='Codes are 6 letters and numbers, like 3FA9C2.';return;}
-      try{const d=await call('/'+id+'/join',{name:name.value.trim()});me={id,key:d.key,seat:1};state=d;play();}catch(e){info.textContent=e.message;}};
+      try{const d=await call('/'+id+'/join',{name:name.value.trim()});me={id,key:d.key,seat:d.seat};state=d;play();}catch(e){info.textContent=e.message;}};
     const nameRow=el('div',null,'row');nameRow.append(el('span','Your name'),name);
-    const newRow=el('div',null,'row');newRow.append(button('New Tic-Tac-Toe',create('ttt')),button('New Connect 4',create('c4')));
+    const grid=el('div',null,'dgames');
+    for(const [id,[label,icon,players]] of Object.entries(GAMES)){const b=button('',create(id));b.append(icon+' '+label,el('small',players));if(id===preset)b.classList.add('primary');grid.append(b);}
     const joinRow=el('div',null,'row');joinRow.append(code,button('Join',join));
-    box.replaceChildren(el('h2','Play a friend'),el('p','Start a game and send your friend the code, or join theirs.'),nameRow,newRow,joinRow,info);
+    box.replaceChildren(el('h2','Play a friend'),el('p','Pick a game and send your friends the code, or join theirs.'),nameRow,grid,joinRow,info);
     const hash=location.hash.match(/^#duel\/([A-F0-9]{6})$/i);if(hash){code.value=hash[1].toUpperCase();}
+    if(preset)grid.querySelector('.primary')?.focus();
   }
   function play(){
     clearInterval(timer);draw();
-    timer=setInterval(async()=>{if(root.hidden||!me)return;try{const d=await call('/'+me.id);if(d.seq!==state.seq){state=d;draw();}}catch(e){clearInterval(timer);lobby(e.message);}},1000);
+    const fast=['trivia','typing'].includes(state.game);
+    timer=setInterval(async()=>{if(root.hidden||!me)return;try{const d=await call('/'+me.id+'?key='+me.key);
+      // The typing race only rebuilds the screen when the race starts, ends or restarts, so the typing box keeps its text.
+      if(d.game==='typing'&&state.started&&d.started&&d.text===state.text&&d.winner===state.winner){state=d;live();}
+      else if(d.seq!==state.seq||d.game==='trivia'){state=d;draw();}}catch(e){clearInterval(timer);lobby(e.message);}},fast?500:1000);
+  }
+  const names=()=>state.players.map((n,i)=>n||(i===1?'waiting…':'?'));
+  function status(){
+    const s=state,n=names();
+    if(!s.started)return s.max===2?'Waiting for your friend to join…':(s.players.length+' of up to '+s.max+' players here. '+(me.seat===0?'Press Start when everyone has joined.':'Waiting for '+n[0]+' to start.'));
+    if(s.winner===-1)return 'Draw!';
+    if(s.winner!==null)return s.winner===me.seat?'You win! 🎉':n[s.winner]+' wins';
+    if(s.turn===null)return '';
+    return s.turn===me.seat?'Your turn':n[s.turn]+'’s turn';
   }
   function draw(){
-    const s=state,ttt=s.game==='ttt',w=ttt?3:7;
-    const names=s.players.map((n,i)=>n||(i===1?'waiting…':'?'));
-    const status=s.players[1]===null?'Waiting for your friend to join…':s.winner===-1?'Draw!':s.winner!==null?(s.winner===me.seat?'You win! 🎉':names[s.winner]+' wins'):(s.turn===me.seat?'Your turn':names[s.turn]+'’s turn');
-    const head=el('p',(ttt?'❌ ':'🟡 ')+names[0]+'  '+s.score[0]+' – '+s.score[1]+'  '+names[1]+(ttt?' ⭕':' 🔴'));
-    const board=el('div',null,'dboard '+(ttt?'ttt':'c4'));board.style.gridTemplateColumns='repeat('+w+',auto)';
-    s.board.forEach((v,i)=>{const b=el('button',ttt&&v>=0?(v===0?'X':'O'):'');b.type='button';if(v>=0)b.classList.add('p'+v);if(s.line?.includes(i))b.classList.add('win');
-      b.onclick=async()=>{try{state=await call('/'+me.id+'/move',{key:me.key,move:ttt?i:i%w});draw();}catch(e){info.textContent=e.message;}};board.append(b);});
-    const info=el('p',status);
-    const code=el('div',null,'row');code.append(el('span','Code:'),el('span',me.id,'dcode'),button('Copy invite',async()=>{try{await navigator.clipboard.writeText('Play '+(ttt?'Tic-Tac-Toe':'Connect 4')+' with me on Goop: Games → Built-in games → Play a friend, code '+me.id);info.textContent='Invite copied.';}catch{info.textContent='Code: '+me.id;}}));
+    const s=state,label=GAMES[s.game][0];
+    info=el('p',status());
+    const code=el('div',null,'row');code.append(el('span','Code:'),el('span',me.id,'dcode'),button('Copy invite',async()=>{try{await navigator.clipboard.writeText('Play '+label+' with me on Goop: Games → Built-in games → Play a friend, code '+me.id);info.textContent='Invite copied.';}catch{info.textContent='Code: '+me.id;}}));
     const actions=el('div',null,'row');
-    if(s.winner!==null)actions.append(button('Rematch',async()=>{try{state=await call('/'+me.id+'/rematch',{key:me.key});draw();}catch(e){info.textContent=e.message;}}));
+    if(!s.started&&s.max>2&&me.seat===0)actions.append(button('Start',async()=>{try{state=await call('/'+me.id+'/start',{key:me.key});draw();}catch(e){info.textContent=e.message;}},'primary'));
+    if(s.started&&s.winner!==null)actions.append(button('Play again',async()=>{try{state=await call('/'+me.id+'/rematch',{key:me.key});fleet=null;draw();}catch(e){info.textContent=e.message;}}));
+    if(s.started&&s.winner===null&&s.max===2&&['chess','checkers','ships'].includes(s.game))actions.append(button('Resign',()=>{if(confirm('Give up this round?'))void send({resign:true});}));
     actions.append(button('Leave',()=>lobby()));
-    box.replaceChildren(el('h2',ttt?'Tic-Tac-Toe':'Connect 4'),head,code,info,board,actions);
-    if(s.winner===me.seat&&s.players[1])window.goopScore?.('duel-wins',(Number(localStorage.getItem('goop-best:duel-wins')||0))+1);
+    const head=el('p',s.players.map((p,i)=>(p||'…')+' '+(s.score[i]||0)).join('  ·  '));
+    const body=s.started?(RENDER[s.game]||(()=>el('p')))(s):el('ol',null,'leaderList');
+    if(!s.started)for(const p of s.players)if(p)body.append(el('li',p));
+    box.replaceChildren(el('h2',label),head,code,info,body,actions);
+    if(s.winner===me.seat&&s.players.filter(Boolean).length>1&&!draw.counted?.[s.seq]){draw.counted={[s.seq]:1};window.goopScore?.('duel-wins',(Number(localStorage.getItem('goop-best:duel-wins')||0))+1);}
   }
+  // ---- Tic-Tac-Toe and Connect 4 ----
+  function lines(s){
+    const ttt=s.game==='ttt',w=ttt?3:7;
+    const board=el('div',null,'dboard '+(ttt?'ttt':'c4'));board.style.gridTemplateColumns='repeat('+w+',auto)';
+    s.board.forEach((v,i)=>{const b=button(ttt&&v>=0?(v===0?'X':'O'):'',()=>send({move:ttt?i:i%w}));if(v>=0)b.classList.add('p'+v);if(s.line?.includes(i))b.classList.add('win');board.append(b);});
+    return board;
+  }
+  // ---- Chess and checkers share an 8×8 board, turned around for the second player ----
+  const GLYPH={K:'♚',Q:'♛',R:'♜',B:'♝',N:'♞',P:'♟'};
+  function board8(s,cell){
+    const flip=s.game==='chess'?s.white!==me.seat:me.seat===1;
+    const board=el('div',null,'dboard sq8');board.style.gridTemplateColumns='repeat(8,auto)';
+    const from=new Set(s.moves.map(m=>m[0])),dests=pick!==null?s.moves.filter(m=>m[0]===pick):[];
+    for(let k=0;k<64;k++){
+      const i=flip?63-k:k,dark=((i>>3)+(i&7))%2===1;
+      const b=button('',()=>{
+        const go=dests.filter(m=>m[1]===i);
+        if(go.length){pick=null;if(go.length>1)return promote(go);return void send({from:go[0][0],to:i});}
+        pick=from.has(i)&&pick!==i?i:null;draw();
+      },dark?'dk':'lt');
+      if(i===pick)b.classList.add('sel');if(dests.some(m=>m[1]===i))b.classList.add('dest');if(s.last?.includes(i))b.classList.add('last');
+      cell(b,i);board.append(b);
+    }
+    return board;
+  }
+  function promote(go){
+    info.replaceChildren('Promote to: ');
+    for(const p of 'QRBN')info.append(button(GLYPH[p],()=>void send({from:go[0][0],to:go[0][1],promo:p})));
+  }
+  const RENDER={
+    ttt:lines,c4:lines,
+    chess:s=>{
+      const wrap=el('div');
+      const b=board8(s,(b,i)=>{const p=s.board[i];if(p){b.textContent=GLYPH[p[1]];b.classList.add(p[0]==='w'?'wp':'bp');if(p===(s.white===s.turn?'w':'b')+'K'&&s.check)b.classList.add('chk');}});
+      wrap.append(el('p','You play '+(s.white===me.seat?'white':'black')+(s.check&&s.winner===null?' · Check!':'')),b);return wrap;
+    },
+    checkers:s=>{
+      const wrap=el('div');
+      const b=board8(s,(b,i)=>{const p=s.board[i];if(p>=0)b.append(el('span',p%2?'♛':'',(p>>1)===0?'piece r':'piece k'));});
+      wrap.append(el('p','You play '+(me.seat===0?'red':'black')+(s.chain!==null&&s.turn===me.seat?' · Keep jumping!':' · Jumps are required')),b);return wrap;
+    },
+    ships:s=>{
+      const sea=(cells,click)=>{const g=el('div',null,'dboard sea');g.style.gridTemplateColumns='repeat(10,auto)';for(let i=0;i<100;i++){const b=button('',click?()=>click(i):null);cells(b,i);if(!click)b.disabled=true;g.append(b);}return g;};
+      const wrap=el('div',null,'seas');
+      if(s.placing){
+        if(s.placed[me.seat]){wrap.append(el('p','Ships placed. Waiting for your friend…'));return wrap;}
+        fleet||=randomFleet();
+        const cells=new Set(fleet.flatMap(f=>Array.from({length:f.len},(_,k)=>(f.y+(f.down?k:0))*10+f.x+(f.down?0:k))));
+        const col=el('div');col.append(el('p','Your fleet'),sea((b,i)=>{if(cells.has(i))b.classList.add('ship');}));
+        const r=el('div',null,'row');r.append(button('🔀 Shuffle ships',()=>{fleet=randomFleet();draw();}),button('Ready',()=>void send({ships:fleet}),'primary'));col.append(r);
+        wrap.append(col);return wrap;
+      }
+      const mine=new Set(s.mine.ships.flat()),sunk=new Set(s.theirs.sunk.flat());
+      const enemy=el('div');enemy.append(el('p','Their waters — tap to fire'),sea((b,i)=>{const v=s.theirs.shots[i];if(sunk.has(i))b.classList.add('sunk');else if(v===2)b.classList.add('hit');else if(v===1)b.classList.add('miss');if(v)b.textContent=v===2?'💥':'·';},s.turn===me.seat&&s.winner===null?i=>void send({shot:i}):null));
+      const own=el('div');own.append(el('p','Your fleet'),sea((b,i)=>{const v=s.mine.shots[i];if(mine.has(i))b.classList.add('ship');if(v===2)b.classList.add('hit');else if(v===1)b.classList.add('miss');if(v)b.textContent=v===2?'💥':'·';}));
+      if(s.lastShot)info.append(' · Last shot: '+(s.lastShot.hit?'hit!':'miss'));
+      wrap.append(enemy,own);return wrap;
+    },
+    cards:s=>{
+      const wrap=el('div',null,'duel');
+      const face=c=>c==='W'?'★':c==='F'?'+4':c[1]==='S'?'⦸':c[1]==='R'?'⇄':c[1]==='D'?'+2':c[1];
+      const top=el('div',face(s.top),'card topcard '+(s.top.length===1?'w':s.top[0]));
+      const colorName={r:'red',y:'yellow',g:'green',b:'blue'}[s.color];
+      const table=el('p',s.players.map((p,i)=>(i===s.turn?'▶ ':'')+p+': '+s.counts[i]+' card'+(s.counts[i]===1?'':'s')).join(' · '));
+      wrap.append(table,top,el('p','Colour: '+colorName+' · '+s.deck+' left in the deck'+(s.said?' · '+s.said:'')));
+      const hand=el('div',null,'hand');
+      s.hand.forEach((c,i)=>{const b=button(face(c),()=>{if(c.length===1)return pickColor(i);void send({card:i});},'card '+(c.length===1?'w':c[0]));b.disabled=!s.canPlay[i];hand.append(b);});
+      const acts=el('div',null,'row');
+      if(s.turn===me.seat&&s.winner===null){if(!s.drew)acts.append(button('Draw a card',()=>void send({draw:true})));else acts.append(button('Pass',()=>void send({pass:true})));}
+      wrap.append(hand,acts);return wrap;
+    },
+    trivia:s=>{
+      const wrap=el('div',null,'duel');
+      const order=s.points.map((p,i)=>[p,i]).sort((a,b)=>b[0]-a[0]);
+      const t=el('table',null,'ptable');for(const [p,i] of order){const tr=el('tr');tr.append(el('td',s.players[i]+(s.answered.includes(i)&&s.phase==='question'?' ✓':'')),el('td',String(p)));t.append(tr);}
+      if(s.phase==='done'){wrap.append(el('h3','Final scores'),t);return wrap;}
+      wrap.append(el('p','Question '+s.number+' of '+s.of+(s.phase==='question'?' · '+Math.ceil(s.left/1000)+'s':'')),el('h3',s.question));
+      const ans=el('div',null,'answers');
+      s.options.forEach((o,k)=>{const b=button(o,()=>void send({answer:k}));if(s.reveal){b.disabled=true;if(k===s.reveal.answer)b.classList.add('right');else if(k===s.mine)b.classList.add('wrong');}else if(s.mine!==null){b.disabled=true;if(k===s.mine)b.classList.add('primary');}ans.append(b);});
+      wrap.append(ans,t);return wrap;
+    },
+    typing:s=>{
+      const wrap=el('div',null,'duel');
+      const passage=el('div',null,'passage');const input=el('textarea',null,'raceInput');input.rows=3;input.spellcheck=false;input.autocapitalize='off';input.setAttribute('autocomplete','off');
+      input.onpaste=e=>e.preventDefault();
+      const race=el('div',null,'race');wrap.append(el('p','',''),passage,input,race);
+      let sent=0,lastSend=0;
+      const paint=()=>{
+        const typed=input.value,t=s.text;let ok=0;while(ok<typed.length&&typed[ok]===t[ok])ok++;
+        passage.replaceChildren(el('span',t.slice(0,ok),'ok'),el('span',t.slice(ok,typed.length),'bad'),t.slice(Math.max(ok,typed.length)));
+        if(typed===t&&state.results[me.seat]===null){void send({finish:typed});return;}
+        if(ok!==sent&&Date.now()-lastSend>600){sent=ok;lastSend=Date.now();void call('/'+me.id+'/move',{key:me.key,progress:ok}).catch(()=>{});}
+      };
+      input.oninput=paint;
+      RENDER.typingLive=()=>{
+        const st=state;const cd=wrap.firstChild;
+        cd.textContent=st.startsIn>0?'Get ready… '+Math.ceil(st.startsIn/1000):st.winner!==null?'Race over':st.results[me.seat]?'You finished: '+st.results[me.seat].wpm+' words per minute':'Go! Type the text exactly.';
+        input.disabled=st.startsIn>0||!!st.results[me.seat]||st.winner!==null;if(!input.disabled&&document.activeElement!==input&&!input.value)input.focus();
+        race.replaceChildren(...st.players.map((p,i)=>{const row=el('div');const bar=el('div',null,'bar'),fill=el('span');fill.style.width=Math.round(100*st.progress[i]/st.length)+'%';bar.append(fill);row.append(el('small',p+(st.results[i]?' — '+st.results[i].wpm+' wpm':'')),bar);return row;}));
+      };
+      paint();RENDER.typingLive();return wrap;
+    },
+  };
+  // Live updates that must not rebuild the screen (the typing box keeps focus).
+  function live(){if(state.game==='typing'&&RENDER.typingLive)RENDER.typingLive();}
+  function pickColor(i){
+    info.replaceChildren('Pick a colour: ');
+    for(const [c,n] of [['r','🟥'],['y','🟨'],['g','🟩'],['b','🟦']])info.append(button(n,()=>void send({card:i,color:c})));
+  }
+  function randomFleet(){
+    for(;;){
+      const used=new Set(),out=[];let bad=false;
+      for(const len of [5,4,3,3,2]){
+        let placed=false;
+        for(let tries=0;tries<100&&!placed;tries++){
+          const down=Math.random()<.5,x=Math.floor(Math.random()*(down?10:11-len)),y=Math.floor(Math.random()*(down?11-len:10));
+          const cells=Array.from({length:len},(_,k)=>(y+(down?k:0))*10+x+(down?0:k));
+          if(cells.some(c=>used.has(c)))continue;cells.forEach(c=>used.add(c));out.push({x,y,len,down});placed=true;
+        }
+        if(!placed){bad=true;break;}
+      }
+      if(!bad)return out;
+    }
+  }
+  const openPreset=()=>{const p=window.goopDuelPick;window.goopDuelPick='';if(p&&!me)lobby('Pick '+GAMES[p][0]+' to start a room, then share the code.',p);};
+  window.addEventListener('goop-duel-pick',openPreset,{signal});
   signal.addEventListener('abort',()=>clearInterval(timer));
-  lobby();
+  lobby();openPreset();
 };
 })();
 
