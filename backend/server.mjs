@@ -147,6 +147,8 @@ const server=http.createServer(async(req,res)=>{
   const adScript=name=>{const raw=String(process.env[name]||'').trim();const src=(raw.match(/src=["']([^"']+)["']/i)||[,raw])[1].trim();
     try{const u=new URL(src.startsWith('//')?'https:'+src:src);return u.protocol==='https:'&&/\.js(\?|$)/i.test(u.pathname+u.search)?u.href:null;}catch{return null;}};
   const adScripts=['GOOP_AD_SOCIAL_BAR','GOOP_AD_POPUNDER'].map(adScript).filter(Boolean);
+  // A Smartlink given as code (for example with Adsterra's anti-adblock on) is loaded like the scripts above.
+  if(!adLink&&/<script|\.js(\?|$|['"\s])/i.test(String(process.env.GOOP_AD_LINK||''))){const s=adScript('GOOP_AD_LINK');if(s)adScripts.unshift(s);}
   // Per-domain codes, for ad networks that only count each code on its own website:
   //   GOOP_AD_SITES=goop.example.com social=CODE pop=CODE; other.example.org social=CODE pop=CODE
   // Each CODE is the script address or the whole <script> code. Domains not listed use the codes above.
