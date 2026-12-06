@@ -16,6 +16,7 @@
 // Only counters are stored: game, day, count. No account or visitor details.
 import { withStore, one, all, run } from './chat-store.mjs';
 import { fail, rate, clean } from './chat-policy.mjs';
+import { recordWeekly, weekly, payChampions } from './economy.mjs';
 
 const SOURCES = new Set(['offline', 'ugs', 'seraph', 'truffled', 'ckv', 'fourgames', 'multiplayer']);
 const DAY = 86400000;
@@ -176,19 +177,24 @@ async function submitScore(req, res) {
     const better = board.lower ? 'excluded.score<game_scores.score' : 'excluded.score>game_scores.score';
     await run(`INSERT INTO game_scores(board,voter,name,score,day) VALUES(?,?,?,?,?) ON CONFLICT(board,voter) DO UPDATE SET
       name=excluded.name, score=CASE WHEN ${better} THEN excluded.score ELSE game_scores.score END, day=excluded.day`, d.board, voter, name, score, today());
+    await recordWeekly(d.board, voter, name, score, !!board.lower);
   });
   return leaderboard(req, res, d.board, voter);
 }
+let championsCheckedAt = 0;
 async function leaderboard(req, res, boardName, voter) {
   const board = BOARDS[boardName];
   if (!board || !Object.hasOwn(BOARDS, boardName)) fail(400, 'Unknown leaderboard.');
   await ensure();
-  let rows = [], mine = null;
+  let rows = [], mine = null, week = null;
+  // Once an hour, pay last week's champions (100 coins and a trophy).
+  if (Date.now() - championsCheckedAt > 3600000) { championsCheckedAt = Date.now(); try { await withStore(true, payChampions); } catch (e) { console.error('Champions:', e.message); } }
   await withStore(false, async () => {
+    week = await weekly(boardName, !!board.lower);
     rows = await all(`SELECT name,score FROM game_scores WHERE board=? ORDER BY score ${board.lower ? 'ASC' : 'DESC'}, day LIMIT 10`, boardName);
     if (voter && /^[A-Za-z0-9_-]{8,40}$/.test(voter)) mine = await one('SELECT name,score FROM game_scores WHERE board=? AND voter=?', boardName, voter);
   });
-  send(res, 200, { board: boardName, lower: !!board.lower, top: rows.map(r => ({ name: r.name, score: Number(r.score) })), mine: mine ? { name: mine.name, score: Number(mine.score) } : null });
+  send(res, 200, { board: boardName, lower: !!board.lower, week, top: rows.map(r => ({ name: r.name, score: Number(r.score) })), mine: mine ? { name: mine.name, score: Number(mine.score) } : null });
 }
 
 let topCache = { at: 0, body: null };

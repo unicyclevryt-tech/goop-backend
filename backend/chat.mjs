@@ -1,5 +1,6 @@
 import { alertStaff } from './staff-alerts.mjs';
 import { communityGet, communityPost, communityPublic, goopCommand } from './community.mjs';
+import { economyGet, economyPost } from './economy.mjs';
 import { touch, beforeSend, afterSend, pollEnds, savePollEnd, pollOpen, roomExtras, profileExtras, extrasGet, extrasPost, publicInfo, publicProfile, publicImage } from './chat-extras.mjs';
 import { invitation, playerRoute } from './player.mjs';
 import {randomBytes, randomUUID} from 'node:crypto';
@@ -441,12 +442,14 @@ async function route(action,method,u,d,key) {
     }
     const extra=await extrasGet(action,u,memberCan);if(extra!==undefined)return extra;
     const more=await communityGet(action,u);if(more!==undefined)return more;
+    const money=await economyGet(action,u);if(money!==undefined)return money;
     fail(404,'Chat endpoint not found.');
   }
   if(action==='logout'){await run('DELETE FROM sessions WHERE hash=?',key);disconnect(uid,key);endAccountVisits(uid,key);return {};}
   if(action==='profile')return profile(u,d);
   { const extra=await extrasPost(action,u,d,memberCan,logMod);if(extra!==undefined)return extra; }
   { const more=await communityPost(action,u,d,logMod);if(more!==undefined)return more; }
+  { const money=await economyPost(action,u,d);if(money!==undefined)return money; }
   if(action==='goop-command'){rate('goop-command:'+uid,30);return {answer:await goopCommand(typeof d.args==='string'?d.args.slice(0,100):'')};}
   if(action==='rooms'){
     requirePerm(u,'manage');canSpeak(u);const name=clean(d.name,'channel name',32);

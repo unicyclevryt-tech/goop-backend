@@ -1,0 +1,161 @@
+// Goop coins, the cosmetic shop, level rewards and weekly tournaments.
+// Coins can't be bought with money: they're earned by chatting, playing and daily challenges,
+// with a daily cap on each so they can't be farmed.
+import { one, all, run } from './chat-store.mjs';
+import { fail, rate } from './chat-policy.mjs';
+
+const DAY = 86400000;
+const today = () => Math.floor(Date.now() / DAY);
+const weekOf = day => Math.floor((day + 3) / 7);           // weeks start on Monday
+const level = xp => Math.floor(Math.sqrt(xp / 5)) + 1;
+
+// ---------- Earning ----------
+const EARN = { message: { coins: 1, cap: 50 }, play: { coins: 2, cap: 10 }, challenge: { coins: 20, cap: 1 }, login: { coins: 5, cap: 1 } };
+async function add(uid, coins) {
+  await run('INSERT INTO wallets(uid,coins) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET coins=coins+excluded.coins', uid, coins);
+}
+export async function earn(uid, kind) {
+  const e = EARN[kind]; if (!e) return 0;
+  const used = await one('SELECT n FROM earn_log WHERE uid=? AND day=? AND kind=?', uid, today(), kind);
+  if ((used?.n || 0) >= e.cap) return 0;
+  await run('INSERT INTO earn_log(uid,day,kind,n) VALUES(?,?,?,1) ON CONFLICT(uid,day,kind) DO UPDATE SET n=n+1', uid, today(), kind);
+  await add(uid, e.coins);
+  return e.coins;
+}
+// A level-up bonus the first time someone reaches a level: 25 coins times the level.
+export async function levelBonus(uid) {
+  const xp = Number((await one('SELECT sum(msgs) AS n FROM user_activity WHERE uid=?', uid))?.n || 0), lv = level(xp);
+  const done = Number((await one('SELECT level FROM level_paid WHERE uid=?', uid))?.level || 1);
+  if (lv <= done) return 0;
+  let bonus = 0; for (let l = done + 1; l <= lv; l++) bonus += 25 * l;
+  await run('INSERT INTO level_paid(uid,level) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET level=excluded.level', uid, lv);
+  await add(uid, bonus);
+  return bonus;
+}
+
+// ---------- The shop ----------
+// kind: color (name colour), frame (around the avatar), effect (on the profile banner), badge (next to the name in chat)
+export const ITEMS = [
+  { id: 'color-mint', kind: 'color', name: 'Mint name', value: '#6ee7b7', price: 50 },
+  { id: 'color-sky', kind: 'color', name: 'Sky name', value: '#7dd3fc', price: 50 },
+  { id: 'color-rose', kind: 'color', name: 'Rose name', value: '#fda4af', price: 50 },
+  { id: 'color-gold', kind: 'color', name: 'Gold name', value: '#fcd34d', price: 120 },
+  { id: 'color-violet', kind: 'color', name: 'Violet name', value: '#c4b5fd', price: 120 },
+  { id: 'color-rainbow', kind: 'color', name: 'Rainbow name', value: 'rainbow', price: 0, level: 30 },
+  { id: 'frame-bronze', kind: 'frame', name: 'Bronze frame', value: '#cd7f32', price: 0, level: 5 },
+  { id: 'frame-silver', kind: 'frame', name: 'Silver frame', value: '#c0c0c0', price: 0, level: 10 },
+  { id: 'frame-gold', kind: 'frame', name: 'Gold frame', value: '#ffd700', price: 0, level: 20 },
+  { id: 'frame-neon', kind: 'frame', name: 'Neon frame', value: '#39ff14', price: 200 },
+  { id: 'frame-fire', kind: 'frame', name: 'Fire frame', value: '#ff5a1f', price: 250 },
+  { id: 'effect-sparkle', kind: 'effect', name: 'Sparkle banner', value: 'sparkle', price: 150 },
+  { id: 'effect-snow', kind: 'effect', name: 'Snowy banner', value: 'snow', price: 150 },
+  { id: 'effect-glow', kind: 'effect', name: 'Glowing banner', value: 'glow', price: 0, level: 15 },
+  { id: 'badge-star', kind: 'badge', name: '⭐ badge', value: '⭐', price: 80 },
+  { id: 'badge-fire', kind: 'badge', name: '🔥 badge', value: '🔥', price: 80 },
+  { id: 'badge-crown', kind: 'badge', name: '👑 badge', value: '👑', price: 300 },
+  { id: 'badge-gem', kind: 'badge', name: '💎 badge', value: '💎', price: 500 },
+  { id: 'badge-goop', kind: 'badge', name: '🟢 Goop badge', value: '🟢', price: 0, level: 3 },
+];
+const byId = Object.fromEntries(ITEMS.map(i => [i.id, i]));
+async function myLevel(uid) { return level(Number((await one('SELECT sum(msgs) AS n FROM user_activity WHERE uid=?', uid))?.n || 0)); }
+async function owns(uid, item) {
+  if (item.level) return (await myLevel(uid)) >= item.level;
+  return !!(await one('SELECT 1 FROM owned_items WHERE uid=? AND item=?', uid, item.id));
+}
+// The cosmetics people have on, for showing in chat and on profiles.
+export async function cosmeticsFor(uids) {
+  if (!uids.length) return {};
+  const rows = await all(`SELECT uid,color,frame,effect,badge FROM cosmetics WHERE uid IN (${uids.map(() => '?').join(',')})`, ...uids);
+  const out = {};
+  for (const r of rows) out[r.uid] = { color: byId[r.color]?.value || null, frame: byId[r.frame]?.value || null, effect: byId[r.effect]?.value || null, badge: byId[r.badge]?.value || null };
+  return out;
+}
+
+// ---------- Weekly tournaments (the built-in games' leaderboards, reset every Monday) ----------
+export async function recordWeekly(board, voter, name, score, lower) {
+  const week = weekOf(today());
+  const better = lower ? 'excluded.score<game_scores_week.score' : 'excluded.score>game_scores_week.score';
+  await run(`INSERT INTO game_scores_week(board,voter,week,name,score) VALUES(?,?,?,?,?) ON CONFLICT(board,voter,week) DO UPDATE SET
+    name=excluded.name, score=CASE WHEN ${better} THEN excluded.score ELSE game_scores_week.score END`, board, voter, week, name, score);
+}
+export async function weekly(board, lower) {
+  const week = weekOf(today());
+  const order = lower ? 'ASC' : 'DESC';
+  const top = await all(`SELECT name,score FROM game_scores_week WHERE board=? AND week=? ORDER BY score ${order} LIMIT 10`, board, week);
+  const last = await one(`SELECT name,score FROM game_scores_week WHERE board=? AND week=? ORDER BY score ${order} LIMIT 1`, board, week - 1);
+  const endsAt = (week + 1) * 7 * DAY - 3 * DAY;
+  return { top: top.map(r => ({ name: r.name, score: Number(r.score) })), champion: last ? { name: last.name, score: Number(last.score) } : null, endsAt };
+}
+// Last week's winners get 100 coins and a trophy badge (through the browsers they've signed in to chat on).
+const LOWER = b => /^(mines|sudoku)-/.test(b);
+export async function payChampions() {
+  const week = weekOf(today()) - 1;
+  const done = await one("SELECT value FROM site_settings WHERE key='champions-paid'");
+  if (done && Number(JSON.parse(done.value)) >= week) return;
+  const boards = (await all('SELECT DISTINCT board FROM game_scores_week WHERE week=?', week)).map(r => r.board);
+  for (const board of boards) {
+    const top = await one(`SELECT voter FROM game_scores_week WHERE board=? AND week=? ORDER BY score ${LOWER(board) ? 'ASC' : 'DESC'} LIMIT 1`, board, week);
+    const who = top && await one('SELECT uid FROM user_visitors WHERE visitor=?', top.voter);
+    if (who) { await add(who.uid, 100); await run('INSERT OR IGNORE INTO champions(uid,week,board) VALUES(?,?,?)', who.uid, week, board); }
+  }
+  await run("INSERT INTO site_settings(key,value) VALUES('champions-paid',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(week));
+}
+export async function championBadges(uid) {
+  const rows = await all('SELECT board FROM champions WHERE uid=? AND week>=?', uid, weekOf(today()) - 1);
+  const names = { '2048': '2048', snake: 'Snake', flap: 'Goop Flap', word: 'Goop Word', 'mines-easy': 'Minesweeper', 'mines-medium': 'Minesweeper', 'sudoku-easy': 'Sudoku', 'sudoku-medium': 'Sudoku', 'sudoku-hard': 'Sudoku' };
+  return [...new Set(rows.map(r => '🏆 ' + (names[r.board] || r.board) + ' champion'))];
+}
+
+// ---------- Requests from signed-in chat members ----------
+export async function economyGet(action, u) {
+  if (action === 'wallet') {
+    await levelBonus(u.id);
+    const w = await one('SELECT coins FROM wallets WHERE uid=?', u.id);
+    const lv = await myLevel(u.id);
+    const owned = new Set((await all('SELECT item FROM owned_items WHERE uid=?', u.id)).map(r => r.item));
+    const on = await one('SELECT color,frame,effect,badge FROM cosmetics WHERE uid=?', u.id) || {};
+    const earnedToday = Object.fromEntries((await all('SELECT kind,n FROM earn_log WHERE uid=? AND day=?', u.id, today())).map(r => [r.kind, Number(r.n)]));
+    return { coins: Number(w?.coins || 0), level: lv, earnedToday, caps: EARN,
+      items: ITEMS.map(i => ({ ...i, owned: i.level ? lv >= i.level : owned.has(i.id), equipped: on[i.kind] === i.id })) };
+  }
+  return undefined;
+}
+export async function economyPost(action, u, d) {
+  if (action === 'claim') {
+    rate('claim:' + u.id, 30);
+    if (!['play', 'challenge', 'login'].includes(d.kind)) fail(400, 'Unknown reward.');
+    const got = await earn(u.id, d.kind);
+    return { got, coins: Number((await one('SELECT coins FROM wallets WHERE uid=?', u.id))?.coins || 0) };
+  }
+  if (action === 'buy') {
+    rate('buy:' + u.id, 30);
+    const item = byId[d.item];
+    if (!item) fail(404, 'That item is not in the shop.');
+    if (item.level) fail(400, 'This one unlocks by itself at level ' + item.level + '.');
+    if (await owns(u.id, item)) return { owned: true };
+    const w = await one('SELECT coins FROM wallets WHERE uid=?', u.id);
+    if (Number(w?.coins || 0) < item.price) fail(400, 'You need ' + (item.price - Number(w?.coins || 0)) + ' more coins.');
+    await run('UPDATE wallets SET coins=coins-? WHERE uid=?', item.price, u.id);
+    await run('INSERT INTO owned_items(uid,item,time) VALUES(?,?,?)', u.id, item.id, Date.now());
+    return { owned: true };
+  }
+  if (action === 'equip') {
+    const kinds = ['color', 'frame', 'effect', 'badge'];
+    if (d.item === null && kinds.includes(d.kind)) {
+      await run(`INSERT INTO cosmetics(uid,${d.kind}) VALUES(?,NULL) ON CONFLICT(uid) DO UPDATE SET ${d.kind}=NULL`, u.id);
+      return { equipped: null };
+    }
+    const item = byId[d.item];
+    if (!item) fail(404, 'That item is not in the shop.');
+    if (!await owns(u.id, item)) fail(403, item.level ? 'Reach level ' + item.level + ' to use this.' : 'Buy it first.');
+    await run(`INSERT INTO cosmetics(uid,${item.kind}) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET ${item.kind}=excluded.${item.kind}`, u.id, item.id);
+    return { equipped: item.id };
+  }
+  if (action === 'link-visitor') {
+    // Ties this browser's game scores to the account, for tournament trophies.
+    if (typeof d.visitor !== 'string' || !/^[A-Za-z0-9_-]{8,40}$/.test(d.visitor)) fail(400, 'Invalid visitor id.');
+    await run('INSERT INTO user_visitors(visitor,uid) VALUES(?,?) ON CONFLICT(visitor) DO UPDATE SET uid=excluded.uid', d.visitor, u.id);
+    return {};
+  }
+  return undefined;
+}

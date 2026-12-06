@@ -3,6 +3,7 @@
 import { one, all, run } from './chat-store.mjs';
 import { fail, clean, rate, permissions, isImage } from './chat-policy.mjs';
 import { usageSummary, health, forgetBlockedCache } from './usage.mjs';
+import { earn, levelBonus, cosmeticsFor, championBadges } from './economy.mjs';
 
 const DAY = 86400000;
 const today = () => Math.floor(Date.now() / DAY);
@@ -56,6 +57,7 @@ export async function beforeSend(u, text, isStaff) {
 }
 export async function afterSend(u, room) {
   await run('INSERT INTO user_activity(uid,day,msgs) VALUES(?,?,1) ON CONFLICT(uid,day) DO UPDATE SET msgs=msgs+1', u.id, today());
+  await earn(u.id, 'message'); await levelBonus(u.id);
   typing.get(room)?.delete(u.id);
 }
 export function pollEnds(d) {
@@ -85,6 +87,8 @@ export async function roomExtras(room, uid, messages) {
   if (ids.length) {
     const rows = await all(`SELECT uid,color,emoji,avatar_type IS NOT NULL AS picture FROM profile_style WHERE uid IN (${ids.map(() => '?').join(',')})`, ...ids);
     for (const r of rows) looks[r.uid] = { color: r.color || null, emoji: r.emoji || null, picture: !!r.picture };
+    const cos = await cosmeticsFor(ids);
+    for (const [uid, c] of Object.entries(cos)) looks[uid] = { ...(looks[uid] || {}), cosmetic: c };
   }
   const pollIds = messages.filter(m => m.poll).map(m => m.id);
   if (pollIds.length) {
@@ -121,9 +125,11 @@ export async function profileExtras(target, viewer) {
   const rel = viewer && viewer !== target.id ? await one('SELECT a,status FROM friends WHERE (a=? AND b=?) OR (a=? AND b=?)', viewer, target.id, target.id, viewer) : null;
   const x = await one('SELECT pronouns,status_text,status_emoji,presence,banner_color,banner_type FROM profile_extra WHERE uid=?', target.id) || {};
   const shown = await shownPresence(target.id);
+  badges.unshift(...await championBadges(target.id));
+  const cosmetic = (await cosmeticsFor([target.id]))[target.id] || null;
   return {
     pronouns: x.pronouns || '', status: x.status_text || x.status_emoji ? { text: x.status_text || '', emoji: x.status_emoji || '' } : null,
-    presence: shown, bannerColor: x.banner_color || null, bannerPicture: !!x.banner_type,
+    presence: shown, bannerColor: x.banner_color || null, bannerPicture: !!x.banner_type, cosmetic,
     ...s, badges, online: shown !== 'offline', playing: shown === 'offline' ? null : playingNow(target.id),
     look: { color: look.color || null, emoji: look.emoji || null, banner: look.banner || 'none', picture: !!look.avatar_type },
     favGames: look.fav_games ? JSON.parse(look.fav_games) : [],
