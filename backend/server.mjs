@@ -144,8 +144,9 @@ const server=http.createServer(async(req,res)=>{
   const adMinutes=Math.min(240,Math.max(1,Number(process.env.GOOP_AD_MINUTES)||2));
   // Ad network scripts (for example Adsterra's Social Bar and Popunder): the src address from the ad code.
   // Paste either the address or the whole <script ...></script> code; "//host/..." becomes https://host/...
-  const adScript=name=>{const raw=String(process.env[name]||'').trim();const src=(raw.match(/src=["']([^"']+)["']/i)||[,raw])[1].trim();
-    try{const u=new URL(src.startsWith('//')?'https:'+src:src);return u.protocol==='https:'&&/\.js(\?|$)/i.test(u.pathname+u.search)?u.href:null;}catch{return null;}};
+  // Quotes around the whole value are fine too. Any https address is accepted: some ad codes don't end in .js.
+  const adScript=name=>{const raw=String(process.env[name]||'').trim().replace(/^(["'])([\s\S]*)\1$/,'$2');const src=(raw.match(/src\s*=\s*["']?([^"'\s>]+)/i)||[,raw])[1].trim();
+    try{const u=new URL(src.startsWith('//')?'https:'+src:src);return u.protocol==='https:'?u.href:null;}catch{return null;}};
   const adScripts=['GOOP_AD_SOCIAL_BAR','GOOP_AD_POPUNDER'].map(adScript).filter(Boolean);
   // A Smartlink given as code (for example with Adsterra's anti-adblock on) is loaded like the scripts above.
   if(!adLink&&/<script|\.js(\?|$|['"\s])/i.test(String(process.env.GOOP_AD_LINK||''))){const s=adScript('GOOP_AD_LINK');if(s)adScripts.unshift(s);}
