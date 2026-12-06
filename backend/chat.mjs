@@ -1,6 +1,7 @@
 import { alertStaff } from './staff-alerts.mjs';
 import { communityGet, communityPost, communityPublic, goopCommand } from './community.mjs';
 import { economyGet, economyPost } from './economy.mjs';
+import { socialGet, socialPost, banAppeal } from './social.mjs';
 import { touch, beforeSend, afterSend, pollEnds, savePollEnd, pollOpen, roomExtras, profileExtras, extrasGet, extrasPost, publicInfo, publicProfile, publicImage } from './chat-extras.mjs';
 import { invitation, playerRoute } from './player.mjs';
 import {randomBytes, randomUUID} from 'node:crypto';
@@ -443,6 +444,7 @@ async function route(action,method,u,d,key) {
     const extra=await extrasGet(action,u,memberCan);if(extra!==undefined)return extra;
     const more=await communityGet(action,u);if(more!==undefined)return more;
     const money=await economyGet(action,u);if(money!==undefined)return money;
+    const social=await socialGet(action,u);if(social!==undefined)return social;
     fail(404,'Chat endpoint not found.');
   }
   if(action==='logout'){await run('DELETE FROM sessions WHERE hash=?',key);disconnect(uid,key);endAccountVisits(uid,key);return {};}
@@ -450,6 +452,7 @@ async function route(action,method,u,d,key) {
   { const extra=await extrasPost(action,u,d,memberCan,logMod);if(extra!==undefined)return extra; }
   { const more=await communityPost(action,u,d,logMod);if(more!==undefined)return more; }
   { const money=await economyPost(action,u,d);if(money!==undefined)return money; }
+  { const social=await socialPost(action,u,d,logMod);if(social!==undefined)return social; }
   if(action==='goop-command'){rate('goop-command:'+uid,30);return {answer:await goopCommand(typeof d.args==='string'?d.args.slice(0,100):'')};}
   if(action==='rooms'){
     requirePerm(u,'manage');canSpeak(u);const name=clean(d.name,'channel name',32);
@@ -621,6 +624,15 @@ export async function chat(req,res,pathname,origins){
     if(action==='public-info'&&req.method==='GET')return reply(200,await withStore(false,async()=>({...await publicInfo(),...await communityPublic()})));
     if(/^public-profile\/[\w:-]{1,80}$/.test(action)&&req.method==='GET'){rate('public-profile:'+req.socket.remoteAddress,120);return reply(200,await withStore(false,()=>publicProfile(action.slice(15))));}
     if(/^public-image\/(avatar|banner)\/[\w:-]{1,80}$/.test(action)&&req.method==='GET'){const [,kind,uid]=action.split('/');return reply(200,await withStore(false,()=>publicImage(kind,uid)));}
+    // Ban appeals: banned people can't sign in, so they prove it's their account with the password here.
+    if(action==='appeal'&&req.method==='POST'){
+      const d=await body(req);rate('appeal-ip:'+req.socket.remoteAddress,20,600000);
+      const name=validString(d.name,24);rate('appeal:'+digest(name.toLowerCase()),10,600000);
+      const u=await withStore(false,()=>accountByName(name));
+      const pass=await hashPassword(validString(d.password,128),u?.salt||'615cc3e3fbe32cb203883381b790c348');
+      if(!u||!equal(pass,u.hash))fail(401,'Username or password is incorrect.');
+      return reply(200,await withStore(typeof d.text==='string'&&d.text.length>0,()=>banAppeal(u.id,d.text)));
+    }
     if(['signup','signin','recover'].includes(action)&&req.method==='POST')
       return reply(200,await auth(action,await body(req),req.socket.remoteAddress));
     if(!/^Bearer [0-9a-f]{64}$/.test(req.headers.authorization||''))fail(401,'Sign in to Goop Chat.');

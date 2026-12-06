@@ -34,11 +34,11 @@ jobs:
           MOVIES_URL: http://127.0.0.1:9
         run: |
           port=4555
-          for t in features extras ftest gtest htest duel; do
+          for t in features extras ftest gtest htest duel economy social; do
             PORT=$port CHAT_DB_FILE=$RUNNER_TEMP/$t.db node backend/server.mjs > $RUNNER_TEMP/$t.log 2>&1 &
             port=$((port+1))
           done
-          for p in 4555 4556 4557 4558 4559 4560; do
+          for p in 4555 4556 4557 4558 4559 4560 4561 4562; do
             for i in $(seq 30); do curl -sf localhost:$p/api/public-status >/dev/null && break; sleep 1; done
           done
       - name: Chat, ratings, parties and status
@@ -51,8 +51,12 @@ jobs:
         run: GOOP_TEST_URL=http://localhost:4558 node tests/gtest.mjs
       - name: Events, requests, collections, parties
         run: GOOP_TEST_URL=http://localhost:4559 node tests/htest.mjs
-      - name: Online Tic-Tac-Toe and Connect 4
+      - name: Online games (Tic-Tac-Toe, Connect 4, chess, checkers, battleship, cards, trivia, typing)
         run: GOOP_TEST_URL=http://localhost:4560 node tests/duel.mjs
+      - name: Coins, shop and weekly tournaments
+        run: GOOP_TEST_URL=http://localhost:4561 node tests/economy.mjs
+      - name: Clubs, reminders, guestbooks, ban appeals, spam shield
+        run: GOOP_TEST_URL=http://localhost:4562 node tests/social.mjs
       - name: Gateway logs
         if: failure()
         run: tail -n 30 $RUNNER_TEMP/*.log

@@ -3,6 +3,7 @@
 import { one, all, run } from './chat-store.mjs';
 import { fail, clean, rate, permissions, isImage } from './chat-policy.mjs';
 import { usageSummary, health, forgetBlockedCache } from './usage.mjs';
+import { spamShield } from './social.mjs';
 import { earn, levelBonus, cosmeticsFor, championBadges } from './economy.mjs';
 
 const DAY = 86400000;
@@ -44,6 +45,7 @@ async function setting(key, fallback) {
 }
 export async function beforeSend(u, text, isStaff) {
   if (!isStaff) {
+    spamShield(u.id, text);
     const words = await setting('automod', []);
     const plain = ' ' + String(text).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ') + ' ';
     if (words.some(w => plain.includes(' ' + w + ' '))) fail(400, 'Please choose different wording. A server rule blocked this message.');
