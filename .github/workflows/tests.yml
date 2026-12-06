@@ -32,13 +32,14 @@ jobs:
           GOOP_NO_RECAP: '1'
           CORS_ORIGINS: '*'
           MOVIES_URL: http://127.0.0.1:9
+          GOOP_SPORTS_UPSTREAM: http://127.0.0.1:4599
         run: |
           port=4555
-          for t in features extras ftest gtest htest duel economy social media; do
+          for t in features extras ftest gtest htest duel economy social media sports; do
             PORT=$port CHAT_DB_FILE=$RUNNER_TEMP/$t.db node backend/server.mjs > $RUNNER_TEMP/$t.log 2>&1 &
             port=$((port+1))
           done
-          for p in 4555 4556 4557 4558 4559 4560 4561 4562 4563; do
+          for p in 4555 4556 4557 4558 4559 4560 4561 4562 4563 4564; do
             for i in $(seq 30); do curl -sf localhost:$p/api/public-status >/dev/null && break; sleep 1; done
           done
       - name: Chat, ratings, parties and status
@@ -59,6 +60,8 @@ jobs:
         run: GOOP_TEST_URL=http://localhost:4562 node tests/social.mjs
       - name: Reviews, listening parties, ad earnings
         run: GOOP_TEST_URL=http://localhost:4563 node tests/media.mjs
+      - name: Sports scores, news and standings
+        run: GOOP_TEST_URL=http://localhost:4564 node tests/sports.mjs
       - name: Gateway logs
         if: failure()
         run: tail -n 30 $RUNNER_TEMP/*.log
