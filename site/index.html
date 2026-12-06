@@ -9273,6 +9273,7 @@ html body .toast{background:var(--s3)!important;border:1px solid var(--line2)!im
 window.goopPrograms=Object.create(null);
 ;
 // The builds inline this configuration. A local gateway serves its own API.
+window.GOOP_GATEWAY_FIXED = !!window.GOOP_BACKEND_URL;
 window.GOOP_BACKEND_URL ||= ['localhost','127.0.0.1','[::1]'].includes(location.hostname)
   ? location.origin : 'https://136-64-187-203.sslip.io';
 window.GOOP_BLOX_URL ||= 'https://goop-blox.onrender.com';
@@ -9395,12 +9396,13 @@ window.goopPrograms["home"] = function(root, goopNavigate) {
 
 let homeController;
 (()=>{'use strict';
-const $=id=>root.querySelector("#"+id) || document.getElementById(id), defaults={engine:'https:\/\/lite.duckduckgo.com/lite/?q=',wisp:'wss:\/\/136-64-187-203.sslip.io/goop-wisp/',customWisp:'',preferProxy:true,gameHost:'',moviesBase:'',musicBase:'',mangaBase:'',bloxBase:'',mangaSource:'mangadex',transport:'libcurl'};
+const $=id=>root.querySelector("#"+id) || document.getElementById(id), defaults={engine:'https:\/\/lite.duckduckgo.com/lite/?q=',wisp:'wss://'+(()=>{try{return new URL(window.GOOP_BACKEND_URL).host}catch{return '136-64-187-203.sslip.io'}})()+'/goop-wisp/',customWisp:'',preferProxy:true,gameHost:'',moviesBase:'',musicBase:'',mangaBase:'',bloxBase:'',mangaSource:'mangadex',transport:'libcurl'};
 const sources={ugs:{label:'UGS',owner:'gmshelf',file:'ugs.json'},seraph:{label:'Seraph',owner:'gmshelf',file:'seraph.json'},truffled:{label:'Truffled',owner:'gmshelf',file:'truffled.json'},ckv:{label:'CKV',owner:'gmshelf',file:'ckv.json'},fourgames:{label:'4Games',owner:'electricxmaxx',repo:'mathassignments',file:'math.json'}};
 const cats=[['games','Games','',''],['movies','Movies','',''],['music','Music','',''],['manga','Manga','',''],['ai','AI','',''],['chat','Chat','',''],['settings','Settings','','']];
 let settings={...defaults,...read('goop-settings',{})};
 // Goop's gateway moved from Render: carry saved settings over to the new Wisp address.
-if(/goop-gateway2\.onrender\.com/.test(settings.wisp||''))settings.wisp=defaults.wisp;;if(!settings.noswMigration){if(settings.wisp==='wss:\/\/wisp.mercurywork.shop/')settings.wisp=defaults.wisp;settings.noswMigration=true;}if(!settings.goopWispMigration){if(settings.wisp==='wss:\/\/itcode.vip/api/')settings.wisp=defaults.wisp;settings.goopWispMigration=true;}if(settings.engine==='https:\/\/duckduckgo.com/?q=')settings.engine='https:\/\/lite.duckduckgo.com/lite/?q=';const defaultBookmarks = [...$('bookmarks').querySelectorAll('[data-bookmark-url]')].map(b=>({name:b.textContent,url:b.dataset.bookmarkUrl}));
+if(/goop-gateway2\.onrender\.com|\/goop-wisp\/$/.test(settings.wisp||''))settings.wisp=defaults.wisp;
+{const o=document.querySelector('#wisp option[value$="/goop-wisp/"]');if(o)o.value=defaults.wisp;};if(!settings.noswMigration){if(settings.wisp==='wss:\/\/wisp.mercurywork.shop/')settings.wisp=defaults.wisp;settings.noswMigration=true;}if(!settings.goopWispMigration){if(settings.wisp==='wss:\/\/itcode.vip/api/')settings.wisp=defaults.wisp;settings.goopWispMigration=true;}if(settings.engine==='https:\/\/duckduckgo.com/?q=')settings.engine='https:\/\/lite.duckduckgo.com/lite/?q=';const defaultBookmarks = [...$('bookmarks').querySelectorAll('[data-bookmark-url]')].map(b=>({name:b.textContent,url:b.dataset.bookmarkUrl}));
 let bookmarks=cleanBookmarks(read('goop-bookmarks',null)) ?? cleanBookmarks(defaultBookmarks);
 // Give people who already saved their own bookmarks the newly added default once.
 try{if(!localStorage.getItem('goop-bookmark-added-gta')){if(!bookmarks.some(b=>b.url.includes('grandtheftgta.com')))bookmarks.push({name:'Grand Theft GTA',url:'https://grandtheftgta.com/'});localStorage.setItem('goop-bookmark-added-gta','1');if(localStorage.getItem('goop-bookmarks'))localStorage.setItem('goop-bookmarks',JSON.stringify(bookmarks));}}catch{}let active='home',gameSource='ugs',gameCache={};let gameSort='default',gameFavOnly=false,gameCategory='all',goopLastMovie=null;
@@ -14452,8 +14454,26 @@ window.goopPrograms['game-duel']=function(root,signal){
       });
     }
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, {once:true});
-  else start();
+  // Pick a Goop server this network can reach, before anything connects. Schools and work networks
+  // sometimes block one address; Goop then uses the next one that answers. The list of addresses is
+  // gateways.json next to Goop on jsDelivr, so new ones can be added without updating Goop.
+  async function pickGateway() {
+    if (window.GOOP_GATEWAY_FIXED) return;            // served by a Goop server: use that one
+    const clean = u => { try { const x = new URL(String(u)); return x.protocol === 'https:' ? x.origin : ''; } catch { return ''; } };
+    const builtIn = [window.GOOP_BACKEND_URL, 'https://goop.zerocoolgames.com'];
+    let saved = ''; try { saved = clean(localStorage.getItem('goop-gateway') || ''); } catch {}
+    const answers = async (base, ms) => { const r = await fetch(base + '/health', { cache: 'no-store', signal: AbortSignal.timeout(ms) }); if (!r.ok) throw Error('HTTP ' + r.status); return base; };
+    const use = base => { window.GOOP_BACKEND_URL = base; try { localStorage.setItem('goop-gateway', base); } catch {} };
+    // The last address that worked here, if it still does, is the quickest choice.
+    if (saved) { try { use(await answers(saved, 2500)); return; } catch {} }
+    let listed = [];
+    try { const r = await fetch('https://cdn.jsdelivr.net/gh/goopunblocked/svg@main/gateways.json', { signal: AbortSignal.timeout(2500) }); if (r.ok) listed = await r.json(); } catch {}
+    const all = [...new Set([...(Array.isArray(listed) ? listed : []), ...builtIn].map(clean).filter(Boolean))].filter(u => u !== saved);
+    try { use(await Promise.any(all.map(u => answers(u, 4000)))); } catch {}
+  }
+  const go = () => { pickGateway().catch(() => {}).finally(start); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go, {once:true});
+  else go();
 })();
 
 
