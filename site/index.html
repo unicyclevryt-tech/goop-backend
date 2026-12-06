@@ -12204,7 +12204,10 @@ void (async()=>{
   let ads=null;try{ads=(await (await fetch(playsBase()+'/api/server-info',{signal:AbortSignal.timeout(20000)})).json()).ads;}catch{}
   if(!ads)return;
   // Ad network scripts (Social Bar, Popunder), added once each.
-  for(const src of Array.isArray(ads.scripts)?ads.scripts.slice(0,4):[]){
+  // This address's own codes if the server lists them (GOOP_AD_SITES), otherwise the general ones.
+  const here=location.hostname.toLowerCase().replace(/^www\./,'');
+  const scripts=ads.sites&&Array.isArray(ads.sites[here])?ads.sites[here]:ads.scripts;
+  for(const src of Array.isArray(scripts)?scripts.slice(0,4):[]){
     if(!/^https:\/\//.test(src)||document.querySelector('script[data-goop-ad="'+CSS.escape(src)+'"]'))continue;
     const s=document.createElement('script');s.src=src;s.async=true;s.dataset.goopAd=src;(document.head||document.documentElement).append(s);
   }

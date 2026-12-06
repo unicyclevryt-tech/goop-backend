@@ -147,7 +147,17 @@ const server=http.createServer(async(req,res)=>{
   const adScript=name=>{const raw=String(process.env[name]||'').trim();const src=(raw.match(/src=["']([^"']+)["']/i)||[,raw])[1].trim();
     try{const u=new URL(src.startsWith('//')?'https:'+src:src);return u.protocol==='https:'&&/\.js(\?|$)/i.test(u.pathname+u.search)?u.href:null;}catch{return null;}};
   const adScripts=['GOOP_AD_SOCIAL_BAR','GOOP_AD_POPUNDER'].map(adScript).filter(Boolean);
-  const ads=adLink||adScripts.length?{link:adLink,minutes:adMinutes,scripts:adScripts}:null;
+  // Per-domain codes, for ad networks that only count each code on its own website:
+  //   GOOP_AD_SITES=goop.example.com social=CODE pop=CODE; other.example.org social=CODE pop=CODE
+  // Each CODE is the script address or the whole <script> code. Domains not listed use the codes above.
+  const sites={};
+  for(const entry of String(process.env.GOOP_AD_SITES||'').split(';')){
+    const [host,...parts]=entry.trim().split(/\s+(?=(?:social|pop)=)/);
+    if(!host||!/^[a-z0-9.-]{3,253}$/i.test(host))continue;
+    const list=parts.map(part=>{const m=part.match(/^(social|pop)=([\s\S]+)$/);if(!m)return null;process.env.__GOOP_AD_TMP=m[2];const src=adScript('__GOOP_AD_TMP');delete process.env.__GOOP_AD_TMP;return src;}).filter(Boolean);
+    if(list.length)sites[host.toLowerCase().replace(/^www\./,'')]=list;
+  }
+  const ads=adLink||adScripts.length||Object.keys(sites).length?{link:adLink,minutes:adMinutes,scripts:adScripts,sites}:null;
   return reply(res,200,{ip:ip||null,cname:String(process.env.GOOP_CNAME_TARGET||'').trim()||(ip?ip.replace(/\./g,'-')+'.sslip.io':null),ads});
  }
  // What visitors have seen recently, without contacting (and so waking) any service.
