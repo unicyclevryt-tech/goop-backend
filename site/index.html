@@ -12212,12 +12212,13 @@ void (async()=>{
     const s=document.createElement('script');s.src=src;s.async=true;s.dataset.goopAd=src;(document.head||document.documentElement).append(s);
   }
   if(!/^https:\/\//.test(ads.link||''))return;
-  const cooldown=Math.max(1,Number(ads.minutes)||2)*60000,LAST='ads:lastAdOpenAt';
+  const cooldown=Math.max(1,Number(ads.minutes)||2)*60000,LAST='ads:lastAdOpenAt';let lastAdAt=0;
   document.addEventListener('click',e=>{
     const t=e.target;if(t&&(t.isContentEditable||t.closest?.('input,textarea,select,[contenteditable]')))return;   // not while typing
-    const now=Date.now();let last=0;try{last=Number(localStorage.getItem(LAST)||0)}catch{}
+    // The time is also kept in memory, so the wait still works where the browser blocks saved data.
+    const now=Date.now();let last=lastAdAt;try{last=Math.max(last,Number(localStorage.getItem(LAST)||0))}catch{}
     if(now-last<cooldown)return;
-    try{localStorage.setItem(LAST,String(now))}catch{}
+    lastAdAt=now;try{localStorage.setItem(LAST,String(now))}catch{}
     window.open(ads.link,'_blank','noopener');
   },true);
 })();
