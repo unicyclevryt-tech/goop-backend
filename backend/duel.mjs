@@ -1,19 +1,22 @@
-// Two-player online games: Tic-Tac-Toe and Connect 4. One player creates a room and shares its
-// code; the other joins. The server checks every move, so nobody can cheat by editing the page.
+// Online games with friends: Tic-Tac-Toe, Connect 4, chess, checkers, battleship (2 players),
+// Goop Cards (2-4), trivia night and typing races (2-8). One player creates a room and shares its
+// code; the others join. The server checks every move, so nobody can cheat by editing the page,
+// and hidden things (card hands, ship positions) are only sent to their owner.
 //
-//   POST /api/duel                 {game:"ttt"|"c4", name}  -> {id, key, seat:0}
-//   POST /api/duel/<id>/join       {name}                   -> {key, seat:1}
-//   POST /api/duel/<id>/move       {key, move}              -> state
+//   POST /api/duel                 {game, name}             -> {id, key, seat:0, ...state}
+//   POST /api/duel/<id>/join       {name}                   -> {key, seat, ...state}
+//   POST /api/duel/<id>/start      {key}                    -> state   (host, games for 3+ players)
+//   POST /api/duel/<id>/move       {key, ...move}           -> state
 //   POST /api/duel/<id>/rematch    {key}                    -> state
-//   GET  /api/duel/<id>                                     -> state
+//   GET  /api/duel/<id>?key=…                               -> state
 //
 // Rooms live in memory and end after 2 idle hours.
 import { randomBytes } from 'node:crypto';
 import { clean } from './chat-policy.mjs';
+import { GAMES } from './duel-games.mjs';
 
 const rooms = new Map();
 const IDLE = 2 * 3600000, MAX = 1000;
-const SIZES = { ttt: { w: 3, h: 3, need: 3 }, c4: { w: 7, h: 6, need: 4 } };
 setInterval(() => { const now = Date.now(); for (const [k, r] of rooms) if (now - r.touched > IDLE) rooms.delete(k); }, 600000).unref();
 
 function send(res, status, data) {
@@ -22,72 +25,67 @@ function send(res, status, data) {
 }
 async function body(req) {
   let size = 0; const parts = [];
-  for await (const p of req) { size += p.length; if (size > 2048) throw Object.assign(Error('Request too large.'), { status: 413 }); parts.push(p); }
+  for await (const p of req) { size += p.length; if (size > 4096) throw Object.assign(Error('Request too large.'), { status: 413 }); parts.push(p); }
   try { const d = JSON.parse(Buffer.concat(parts).toString() || '{}'); if (d && typeof d === 'object') return d; } catch {}
   throw Object.assign(Error('Use JSON.'), { status: 400 });
 }
 const playerName = n => { try { return clean(String(n || '').slice(0, 20), 'name', 20); } catch { return 'Player'; } };
-function fresh(r) { const s = SIZES[r.game]; r.board = Array(s.w * s.h).fill(-1); r.turn = r.starter; r.winner = null; r.line = null; r.seq++; }
-// Four (or three) in a row from the last move.
-function winLine(r, at) {
-  const { w, h, need } = SIZES[r.game], who = r.board[at], x0 = at % w, y0 = Math.floor(at / w);
-  for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
-    const line = [at];
-    for (const sign of [1, -1]) {
-      let x = x0 + dx * sign, y = y0 + dy * sign;
-      while (x >= 0 && y >= 0 && x < w && y < h && r.board[y * w + x] === who) { line.push(y * w + x); x += dx * sign; y += dy * sign; }
-    }
-    if (line.length >= need) return line;
-  }
-  return null;
+function begin(r) { r.winner = null; r.started = true; GAMES[r.game].init(r); r.seq++; }
+function view(r, seat) {
+  const g = GAMES[r.game];
+  if (r.started && g.tick) g.tick(r);
+  return { game: r.game, players: r.players.map(p => p ? p.name : null), min: g.min, max: g.max, seat, started: r.started,
+    turn: r.started ? r.turn : null, winner: r.winner, seq: r.seq, score: r.score, ...(r.started ? g.view(r, seat) : {}) };
 }
-const view = r => ({ game: r.game, board: r.board, turn: r.turn, players: r.players.map(p => p ? p.name : null), winner: r.winner, line: r.line, seq: r.seq, score: r.score });
 
 export async function duel(req, res, pathname) {
   try {
     if (pathname === '/api/duel' && req.method === 'POST') {
-      const d = await body(req);
-      if (!SIZES[d.game]) return send(res, 400, { error: 'Pick Tic-Tac-Toe or Connect 4.' });
+      const d = await body(req), g = GAMES[d.game];
+      if (!g) return send(res, 400, { error: 'Pick a game.' });
       if (rooms.size >= MAX) return send(res, 503, { error: 'Too many games right now. Try again later.' });
       const id = randomBytes(4).toString('hex').slice(0, 6).toUpperCase(), key = randomBytes(12).toString('hex');
-      const r = { game: d.game, players: [{ name: playerName(d.name), key }, null], starter: 0, score: [0, 0], seq: 0, touched: Date.now() };
-      fresh(r); rooms.set(id, r);
-      return send(res, 200, { id, key, seat: 0, ...view(r) });
+      const r = { game: d.game, players: [{ name: playerName(d.name), key }], starter: 0, score: Array(g.max).fill(0), seq: 0, touched: Date.now(), started: false, winner: null, turn: null };
+      if (g.max === 2) r.players.push(null);
+      rooms.set(id, r);
+      return send(res, 200, { id, key, ...view(r, 0) });
     }
-    const m = pathname.match(/^\/api\/duel\/([A-F0-9]{6})(?:\/(join|move|rematch))?$/);
+    const m = pathname.match(/^\/api\/duel\/([A-F0-9]{6})(?:\/(join|move|rematch|start))?$/);
     const r = m && rooms.get(m[1]);
     if (!r) return send(res, 404, { error: 'That game has ended or the code is wrong.' });
     r.touched = Date.now();
-    if (!m[2] && req.method === 'GET') return send(res, 200, view(r));
+    const g = GAMES[r.game];
+    const seatOf = key => r.players.findIndex(p => p && p.key === key);
+    if (!m[2] && req.method === 'GET') return send(res, 200, view(r, seatOf(new URL(req.url, 'http://x').searchParams.get('key'))));
     if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed.' });
     const d = await body(req);
     if (m[2] === 'join') {
-      if (r.players[1]) return send(res, 409, { error: 'This game already has two players.' });
+      const free = g.max === 2 ? r.players.indexOf(null) : r.started || r.players.length >= g.max ? -1 : r.players.length;
+      if (free < 0) return send(res, 409, { error: r.started ? 'This game has already started.' : 'This game is full.' });
       const key = randomBytes(12).toString('hex');
-      r.players[1] = { name: playerName(d.name), key }; r.seq++;
-      return send(res, 200, { key, seat: 1, ...view(r) });
+      r.players[free] = { name: playerName(d.name), key };
+      if (g.max === 2) begin(r); else r.seq++;
+      return send(res, 200, { key, ...view(r, free) });
     }
-    const seat = r.players.findIndex(p => p && p.key === d.key);
+    const seat = seatOf(d.key);
     if (seat < 0) return send(res, 403, { error: 'You are not in this game.' });
-    if (m[2] === 'rematch') {
-      if (r.winner === null) return send(res, 409, { error: 'Finish this round first.' });
-      r.starter = 1 - r.starter; fresh(r);
-      return send(res, 200, view(r));
+    if (m[2] === 'start') {
+      if (seat !== 0) return send(res, 403, { error: 'Only the person who made the game can start it.' });
+      if (r.started) return send(res, 409, { error: 'It has already started.' });
+      if (r.players.length < g.min) return send(res, 409, { error: 'Wait for at least one friend to join.' });
+      begin(r); return send(res, 200, view(r, seat));
     }
-    // A move: a square for Tic-Tac-Toe, a column for Connect 4.
-    if (!r.players[1]) return send(res, 409, { error: 'Wait for your friend to join.' });
+    if (m[2] === 'rematch') {
+      if (!r.started || r.winner === null) return send(res, 409, { error: 'Finish this round first.' });
+      r.starter = (r.starter + 1) % r.players.length; begin(r);
+      return send(res, 200, view(r, seat));
+    }
+    if (!r.started) return send(res, 409, { error: g.max === 2 ? 'Wait for your friend to join.' : 'Wait for the game to start.' });
+    if (g.tick) g.tick(r);
+    if (d.resign && g.max === 2) { if (r.winner === null) { r.winner = 1 - seat; r.score[1 - seat]++; r.seq++; } return send(res, 200, view(r, seat)); }
     if (r.winner !== null) return send(res, 409, { error: 'This round is over.' });
-    if (r.turn !== seat) return send(res, 409, { error: 'It is not your turn.' });
-    const { w, h } = SIZES[r.game], move = Number(d.move);
-    let at = -1;
-    if (r.game === 'ttt') { if (Number.isInteger(move) && move >= 0 && move < 9 && r.board[move] === -1) at = move; }
-    else if (Number.isInteger(move) && move >= 0 && move < w) { for (let y = h - 1; y >= 0; y--) if (r.board[y * w + move] === -1) { at = y * w + move; break; } }
-    if (at < 0) return send(res, 400, { error: 'You cannot play there.' });
-    r.board[at] = seat; r.seq++;
-    const line = winLine(r, at);
-    if (line) { r.winner = seat; r.line = line; r.score[seat]++; }
-    else if (!r.board.includes(-1)) r.winner = -1;   // a draw
-    else r.turn = 1 - seat;
-    return send(res, 200, view(r));
-  } catch (e) { send(res, e.status || 500, { error: e.status ? e.message : 'The game server had a problem.' }); }
+    if (r.turn !== null && r.turn !== seat) return send(res, 409, { error: 'It is not your turn.' });
+    g.move(r, seat, d); r.seq++;
+    return send(res, 200, view(r, seat));
+  } catch (e) { send(res, e.status || 500, { error: e.status ? e.message : 'The game server had a problem.' }); if (!e.status) console.error('Duel:', e); }
 }
