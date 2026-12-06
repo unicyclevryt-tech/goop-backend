@@ -2,6 +2,7 @@
 // Counted in memory and saved to the chat database every few minutes.
 import os from 'node:os';
 import { statfs } from 'node:fs/promises';
+import { lookup } from 'node:dns/promises';
 import { withStore, one, all, run } from './chat-store.mjs';
 
 const DAY = 86400000;
@@ -103,4 +104,30 @@ export async function health() {
   try { const s = await statfs('/'); disk = { total: s.blocks * s.bsize, free: s.bavail * s.bsize }; } catch {}
   return { memory: { total: os.totalmem(), free: os.freemem() }, disk, load: os.loadavg()[0], cpus: os.cpus().length,
     serverUptime: os.uptime(), gatewayUptime: process.uptime(), node: process.version };
+}
+
+// Every domain that has served Goop recently, still points at this server and isn't blocked.
+// Goop's GitHub workflow copies this list to gateways.json, so copies of Goop can switch to
+// another address when a network blocks one.
+let gatewaysCache = { at: 0, list: [] };
+export async function gatewayList() {
+  if (Date.now() - gatewaysCache.at < 10 * 60000) return gatewaysCache.list;
+  const own = String(process.env.GOOP_PUBLIC_IP || '').trim();
+  let hosts = [];
+  try {
+    await flush();
+    await withStore(false, async () => {
+      hosts = (await all('SELECT host, sum(requests) AS n FROM usage_bytes WHERE day>=? GROUP BY host ORDER BY n DESC LIMIT 60', today() - 30)).map(r => r.host);
+    });
+  } catch {}
+  const blockedNow = await blockedDomains();
+  const list = [];
+  for (const host of hosts) {
+    if (list.length >= 25) break;
+    if (!/^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/.test(host) || blockedNow.has(host)) continue;
+    if (own) { try { if (!(await lookup(host, { all: true, family: 4 })).some(a => a.address === own)) continue; } catch { continue; } }
+    list.push('https://' + host);
+  }
+  gatewaysCache = { at: Date.now(), list };
+  return list;
 }

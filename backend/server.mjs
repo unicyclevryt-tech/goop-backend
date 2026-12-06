@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { plays } from './plays.mjs';
 import { party } from './party.mjs';
 import { lookup } from 'node:dns/promises';
-import { track, trackSocket, isBlocked } from './usage.mjs';
+import { track, trackSocket, isBlocked, gatewayList } from './usage.mjs';
 import { requestGame, setStatusInfo } from './community.mjs';
 import { duel } from './duel.mjs';
 import { handleGoopWisp, wispPath } from './goop-wisp.mjs';
@@ -135,6 +135,7 @@ const server=http.createServer(async(req,res)=>{
  }
  if(!['GET','HEAD'].includes(req.method)){res.writeHead(405);res.end('Read-only gateway');return;}
  if(pathname==='/health')return reply(res,200,{status:'ok',service:'goop-gateway'});
+ if(pathname==='/api/gateways')return reply(res,200,{gateways:await gatewayList()});
  // For Goop's "Use your own domain" page: the records that point a domain at this server.
  if(pathname==='/api/server-info'){
   const ip=String(process.env.GOOP_PUBLIC_IP||'').trim();
