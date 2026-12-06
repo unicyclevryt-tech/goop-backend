@@ -12205,6 +12205,25 @@ void (async()=>{
   if(!playsBase())return;
   let ads=null;try{ads=(await (await fetch(playsBase()+'/api/server-info',{signal:AbortSignal.timeout(20000)})).json()).ads;}catch{}
   if(!ads)return;
+  // One shared wait for every ad: Goop's Smartlink and any tab an ad script (like a Popunder) tries to open.
+  // Tabs Goop itself opens (pop-out games, Where to watch, YouTube, its own pages) are never held back.
+  const adWait=Math.max(1,Number(ads.minutes)||2)*60000,AD_LAST='ads:lastAdOpenAt';let adLastMem=0;
+  const adLast=()=>{let v=adLastMem;try{v=Math.max(v,Number(localStorage.getItem(AD_LAST)||0))}catch{}return v;};
+  const adMark=()=>{adLastMem=Date.now();try{localStorage.setItem(AD_LAST,String(adLastMem))}catch{}};
+  const gatewayHost=(()=>{try{return new URL(window.GOOP_BACKEND_URL).host}catch{return ''}})();
+  const ownHost=h=>!h||h===location.host||h===gatewayHost||/(^|\.)(justwatch\.com|youtube\.com|youtu\.be|github\.com|githubusercontent\.com|jsdelivr\.net|discord\.gg|discord\.com|google\.com|lrclib\.net)$/i.test(h);
+  const isAd=url=>{try{const u=new URL(String(url||''),location.href);return /^https?:$/.test(u.protocol)&&!ownHost(u.host);}catch{return false;}};
+  const realOpen=window.open.bind(window);
+  window.goopOpenAd=url=>{adMark();return realOpen(url,'_blank','noopener');};
+  window.open=function(url,...rest){
+    if(isAd(url)){if(Date.now()-adLast()<adWait)return null;adMark();}
+    return realOpen(url,...rest);
+  };
+  // Some ad scripts open tabs by clicking a hidden link instead.
+  window.addEventListener('click',e=>{
+    const a=e.target?.closest?.('a[href]');if(!a||a.target!=='_blank'||!isAd(a.href)||a.isConnected&&a.offsetParent!==null&&e.isTrusted)return;
+    if(Date.now()-adLast()<adWait){e.preventDefault();e.stopImmediatePropagation();}else adMark();
+  },true);
   // Ad network scripts (Social Bar, Popunder), added once each.
   // This address's own codes if the server lists them (GOOP_AD_SITES), otherwise the general ones.
   const here=location.hostname.toLowerCase().replace(/^www\./,'');
@@ -12214,14 +12233,12 @@ void (async()=>{
     const s=document.createElement('script');s.src=src;s.async=true;s.dataset.goopAd=src;(document.head||document.documentElement).append(s);
   }
   if(!/^https:\/\//.test(ads.link||''))return;
-  const cooldown=Math.max(1,Number(ads.minutes)||2)*60000,LAST='ads:lastAdOpenAt';let lastAdAt=0;
+  const cooldown=adWait;
   document.addEventListener('click',e=>{
     const t=e.target;if(t&&(t.isContentEditable||t.closest?.('input,textarea,select,[contenteditable]')))return;   // not while typing
     // The time is also kept in memory, so the wait still works where the browser blocks saved data.
-    const now=Date.now();let last=lastAdAt;try{last=Math.max(last,Number(localStorage.getItem(LAST)||0))}catch{}
-    if(now-last<cooldown)return;
-    lastAdAt=now;try{localStorage.setItem(LAST,String(now))}catch{}
-    window.open(ads.link,'_blank','noopener');
+    if(Date.now()-adLast()<cooldown)return;
+    window.goopOpenAd(ads.link);
   },true);
 })();
 buildExtrasSettings();applyLook();drawTools();drawSavedTabs();
