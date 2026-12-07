@@ -37,6 +37,8 @@ async function shownPresence(uid) {
   return p === 'invisible' ? 'offline' : p;
 }
 const listeningNow = uid => { const p = presence.get(uid); return p?.listening && Date.now() - p.listeningAt < 10 * 60000 ? p.listening : null; };
+const watchingNow = uid => { const p = presence.get(uid); return p?.watching && Date.now() - p.watchingAt < 15 * 60000 ? p.watching : null; };
+const readingNow = uid => { const p = presence.get(uid); return p?.reading && Date.now() - p.readingAt < 20 * 60000 ? p.reading : null; };
 const playingNow = uid => { const p = presence.get(uid); return p?.playing && Date.now() - p.playingAt < 15 * 60000 ? p.playing : null; };
 
 // ---------- Called around sending a message ----------
@@ -134,7 +136,7 @@ export async function profileExtras(target, viewer) {
   return {
     pronouns: x.pronouns || '', status: x.status_text || x.status_emoji ? { text: x.status_text || '', emoji: x.status_emoji || '' } : null,
     presence: shown, bannerColor: x.banner_color || null, bannerPicture: !!x.banner_type, cosmetic,
-    ...s, badges, online: shown !== 'offline', playing: shown === 'offline' ? null : playingNow(target.id), listening: shown === 'offline' ? null : listeningNow(target.id),
+    ...s, badges, online: shown !== 'offline', playing: shown === 'offline' ? null : playingNow(target.id), listening: shown === 'offline' ? null : listeningNow(target.id), watching: shown === 'offline' ? null : watchingNow(target.id), reading: shown === 'offline' ? null : readingNow(target.id),
     look: { color: look.color || null, emoji: look.emoji || null, banner: look.banner || 'none', picture: !!look.avatar_type },
     favGames: look.fav_games ? JSON.parse(look.fav_games) : [], showcase: await showcaseOf(target.id),
     friend: !rel ? 'none' : rel.status === 'friends' ? 'friends' : rel.a === viewer ? 'sent' : 'received',
@@ -213,7 +215,9 @@ export async function extrasPost(action, u, d, can, logMod) {
     const p = presence.get(u.id) || {};
     const game = typeof d.playing === 'string' && d.playing.trim() ? clean(d.playing.slice(0, 80), 'message', 80) : null;
     const song = typeof d.listening === 'string' && d.listening.trim() ? clean(d.listening.slice(0, 100), 'message', 100) : null;
-    Object.assign(p, { at: Date.now(), playing: game, playingAt: game ? Date.now() : 0, listening: song, listeningAt: song ? Date.now() : 0 });
+    const opt = v => typeof v === 'string' && v.trim() ? clean(v.slice(0, 100), 'message', 100) : null;
+    const watching = opt(d.watching), reading = opt(d.reading);
+    Object.assign(p, { at: Date.now(), playing: game, playingAt: game ? Date.now() : 0, listening: song, listeningAt: song ? Date.now() : 0, watching, watchingAt: watching ? Date.now() : 0, reading, readingAt: reading ? Date.now() : 0 });
     presence.set(u.id, p);
     return {};
   }

@@ -11,6 +11,7 @@ import { party } from './party.mjs';
 import { lookup } from 'node:dns/promises';
 import { track, trackSocket, isBlocked, gatewayList } from './usage.mjs';
 import { requestGame, setStatusInfo } from './community.mjs';
+import { suggest, sharedPlaylist } from './hangout.mjs';
 import { duel } from './duel.mjs';
 import { sports } from './sports.mjs';
 import { handleGoopWisp, wispPath } from './goop-wisp.mjs';
@@ -127,6 +128,19 @@ const server=http.createServer(async(req,res)=>{
  if (pathname==='/api/duel'||pathname.startsWith('/api/duel/')) return duel(req, res, pathname);
  if (pathname==='/api/sports'||pathname.startsWith('/api/sports/')) return sports(req, res, pathname);
  // "Request a game" from the Games page. Plain text body, so browsers send it without a preflight.
+ // Suggestions for Goop, from anyone (same plain-text JSON as game requests).
+ if (pathname==='/api/suggest' && req.method==='POST'){
+  try{
+   let size=0;const parts=[];for await(const c of req){size+=c.length;if(size>4096)throw Object.assign(Error('Request too large.'),{status:413});parts.push(c);}
+   let body;try{body=JSON.parse(Buffer.concat(parts).toString());}catch{throw Object.assign(Error('Use JSON.'),{status:400});}
+   const ip=String(req.headers['x-forwarded-for']||'').split(',')[0].trim()||req.socket.remoteAddress||'';
+   return reply(res,200,await suggest(body||{},ip));
+  }catch(e){return reply(res,e.status||500,{error:e.status?e.message:'Could not save the suggestion.'});}
+ }
+ // A shared music playlist, by its code.
+ if (/^\/api\/playlist\/[a-f0-9]{8}$/.test(pathname) && req.method==='GET'){
+  try{return reply(res,200,await sharedPlaylist(pathname.slice(14)));}catch(e){return reply(res,e.status||500,{error:e.status?e.message:'Could not load the playlist.'});}
+ }
  if (pathname==='/api/game-request' && req.method==='POST'){
   try{
    let size=0;const parts=[];for await(const c of req){size+=c.length;if(size>4096)throw Object.assign(Error('Request too large.'),{status:413});parts.push(c);}

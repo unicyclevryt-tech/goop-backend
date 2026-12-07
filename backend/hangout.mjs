@@ -58,7 +58,8 @@ async function qotd(u) {
 export async function hangoutPublic() {
   const d = today();
   const sample = await all('SELECT q.text,u.label FROM qotd q JOIN users u ON u.id=q.uid WHERE q.day=? ORDER BY q.time DESC LIMIT 3', d);
-  return { qotd: { question: questionFor(d), count: Number((await one('SELECT count(*) AS n FROM qotd WHERE day=?', d)).n), sample } };
+  const bl = await one("SELECT value FROM site_settings WHERE key='backup-links'");
+  return { backupLinks: bl ? JSON.parse(bl.value) : [], qotd: { question: questionFor(d), count: Number((await one('SELECT count(*) AS n FROM qotd WHERE day=?', d)).n), sample } };
 }
 
 // ---------- Coin gifts and tips ----------
@@ -196,7 +197,42 @@ export async function autoMute(target, logMod, isStaff) {
   return true;
 }
 
+// ---------- Shared playlists: a code anyone can open to copy the playlist ----------
+const songField = v => typeof v === 'string' ? v.slice(0, 300) : typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+async function sharePlaylist(u, d) {
+  rate('playlist-share:' + u.id, 10, 3600000);
+  const name = clean(d.name, 'name', 40);
+  if (!Array.isArray(d.songs) || !d.songs.length || d.songs.length > 200) fail(400, 'A playlist needs 1 to 200 songs.');
+  const songs = d.songs.map(x => { if (!x || typeof x !== 'object') return null; const o = {}; for (const [k, v] of Object.entries(x).slice(0, 12)) { const f = songField(v); if (f !== undefined && /^[a-zA-Z]{1,20}$/.test(k)) o[k] = f; } return o; }).filter(Boolean);
+  const data = JSON.stringify(songs); if (data.length > 80000) fail(413, 'That playlist is too big to share.');
+  const code = randomUUID().replace(/-/g, '').slice(0, 8);
+  await run('INSERT INTO shared_playlists(code,owner,name,songs,time) VALUES(?,?,?,?,?)', code, u.id, name, data, Date.now());
+  await run('DELETE FROM shared_playlists WHERE time<?', Date.now() - 180 * DAY);
+  return { code };
+}
+export async function sharedPlaylist(code) {
+  if (!/^[a-f0-9]{8}$/.test(code)) fail(404, 'No playlist has that code.');
+  return withStore(false, async () => {
+    const r = await one('SELECT p.name,p.songs,p.time,u.label FROM shared_playlists p LEFT JOIN users u ON u.id=p.owner WHERE p.code=?', code);
+    if (!r) fail(404, 'No playlist has that code.');
+    return { name: r.name, by: r.label || 'Someone', time: Number(r.time), songs: JSON.parse(r.songs) };
+  });
+}
+
+// ---------- Suggestions for Goop, from anyone; staff read them in the dashboard ----------
+export async function suggest(body, ip) {
+  rate('suggest:' + ip, 5, 3600000);
+  const text = clean(body.text, 'message', 500);
+  const from = body.name ? clean(String(body.name).slice(0, 24), 'name', 24) : '';
+  await withStore(true, async () => {
+    if (Number((await one("SELECT count(*) AS n FROM suggestions WHERE status='open'")).n) >= 500) fail(429, 'There are lots of suggestions waiting already. Try again later.');
+    await run("INSERT INTO suggestions(id,text,name,time,status) VALUES(?,?,?,?,'open')", randomUUID().slice(0, 12), text, from, Date.now());
+  });
+  return { ok: true };
+}
+
 export async function hangoutGet(action, u) {
+  if (action === 'suggestions') { if (!permissions(u.staff || 0).reports) fail(403, 'Your staff rank cannot do that.'); return { suggestions: await all("SELECT id,text,name,time,status FROM suggestions ORDER BY status='open' DESC, time DESC LIMIT 100") }; }
   if (action === 'qotd') return qotd(u);
   if (action === 'gifts') return gifts(u);
   if (action === 'advent') return advent(u);
@@ -224,6 +260,19 @@ export async function hangoutPost(action, u, d) {
     const text = String(d.text || '').trim().slice(0, 500); if (!text) fail(400, 'Write the note first.');
     await run('INSERT INTO mod_notes(id,target,author,text,time) VALUES(?,?,?,?,?)', randomUUID(), target, u.id, text, Date.now());
     return { ok: true };
+  }
+  if (action === 'playlist-share') return sharePlaylist(u, d);
+  if (action === 'suggestion') {
+    if (!permissions(u.staff || 0).reports) fail(403, 'Your staff rank cannot do that.');
+    const id = String(d.id || '').slice(0, 20);
+    if (d.status === 'remove') await run('DELETE FROM suggestions WHERE id=?', id); else await run('UPDATE suggestions SET status=? WHERE id=?', d.status === 'done' ? 'done' : 'open', id);
+    return { ok: true };
+  }
+  if (action === 'backup-links') {
+    if (!permissions(u.staff || 0).manage) fail(403, 'Your staff rank cannot do that.');
+    const links = (Array.isArray(d.links) ? d.links : []).slice(0, 20).map(l => { try { const x = new URL(String(l.url || l)); if (x.protocol !== 'https:' || x.username || x.password) throw 0; return { url: x.href.slice(0, 200), name: l.name ? clean(String(l.name).slice(0, 40), 'name', 40) : x.hostname }; } catch { fail(400, 'Every backup link must start with https://'); } });
+    await run("INSERT INTO site_settings(key,value) VALUES('backup-links',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(links));
+    return { links };
   }
   if (action === 'mod-note-delete') { staffOnly(u); await run('DELETE FROM mod_notes WHERE id=?', String(d.id || '')); return { ok: true }; }
   return undefined;

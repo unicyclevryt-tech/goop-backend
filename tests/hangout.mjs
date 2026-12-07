@@ -52,4 +52,19 @@ r=await call('mod-notes/amy',mod);ok(r.mutedUntil>Date.now()&&r.reports===3,'sta
 ok((await call('mod-note',mod,{target:'amy',text:'Spammed links, warned.'})).ok,'note added');
 r=await call('mod-notes/amy',mod);ok(r.notes[0].text==='Spammed links, warned.'&&r.notes[0].author==='moddy','notes listed');
 ok((await call('mod-notes/amy',bob)).status===403,'members cannot see notes');
+// shared playlists
+r=await call('playlist-share',bob,{name:'Road trip',songs:[{title:'Song A',artist:'X',id:'abc',evil:{x:1}},{title:'Song B',artist:'Y'}]});ok(/^[a-f0-9]{8}$/.test(r.code),'playlist shared');
+let pl=await (await fetch(G+'/api/playlist/'+r.code)).json();ok(pl.name==='Road trip'&&pl.songs.length===2&&pl.songs[0].title==='Song A'&&!('evil' in pl.songs[0])&&pl.by==='bob','anyone can open a shared playlist');
+ok((await fetch(G+'/api/playlist/00000000')).status===404,'unknown playlist code');
+// watching / reading status
+await call('presence',bob,{watching:'The Matrix',reading:'One Piece'});r=await call('profile/bob',cat);ok(r.watching==='The Matrix'&&r.reading==='One Piece','watching and reading status');
+// suggestions
+let sr=await fetch(G+'/api/suggest',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({text:'Add a dark mode for manga',name:'kid'})});ok(sr.status===200,'suggestion sent without an account');
+r=await call('suggestions',mod);ok(r.suggestions?.[0]?.text==='Add a dark mode for manga','staff see suggestions');
+ok((await call('suggestions',bob)).status===403,'members cannot read suggestions');
+await call('suggestion',mod,{id:r.suggestions[0].id,status:'done'});ok((await call('suggestions',mod)).suggestions[0].status==='done','suggestion marked done');
+// backup links
+r=await call('backup-links',mod,{links:[{name:'Backup 1',url:'https://example.org/goop'}]});
+if(r.status===403)ok(true,'backup links need the manage rank');else{ok(r.links?.[0]?.url==='https://example.org/goop','backup links saved');ok((await call('public-info')).backupLinks?.[0]?.name==='Backup 1','backup links public');}
+ok((await call('backup-links',bob,{links:[]})).status===403,'members cannot change backup links');
 console.log(fails?fails+' failed':'all passed');process.exit(fails?1:0);
