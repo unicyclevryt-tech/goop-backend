@@ -3,6 +3,7 @@ import { communityGet, communityPost, communityPublic, goopCommand } from './com
 import { economyGet, economyPost } from './economy.mjs';
 import { socialGet, socialPost, banAppeal } from './social.mjs';
 import { adEarnings } from './ads.mjs';
+import { sportsFun } from './sports-fun.mjs';
 import { touch, beforeSend, afterSend, pollEnds, savePollEnd, pollOpen, roomExtras, profileExtras, extrasGet, extrasPost, publicInfo, publicProfile, publicImage } from './chat-extras.mjs';
 import { invitation, playerRoute } from './player.mjs';
 import {randomBytes, randomUUID} from 'node:crypto';
@@ -645,6 +646,17 @@ export async function chat(req,res,pathname,origins){
     if(action==='ad-earnings'&&req.method==='GET'){
       if(!permissions(hasVisit(key,req.headers['x-goop-visit'])).manage)fail(403,'Only co-owners and owners can see ad earnings.');
       return reply(200,await adEarnings());
+    }
+    // Sports extras call ESPN, so they open the chat database themselves only around their own reads and writes.
+    if(action.startsWith('sports/')){
+      const d=req.method==='POST'?await body(req,8000):null;
+      const u=await withStore(false,async()=>{
+        const current=await one('SELECT u.* FROM sessions s JOIN users u ON u.id=s.uid WHERE s.hash=? AND s.expires>?',key,Date.now());
+        if(!current)fail(401,'Sign in to Goop Chat.');
+        const ban=await isBanned(current.id);if(ban)fail(403,banMessage(ban));
+        return current;
+      });
+      return reply(200,await sportsFun(action.slice(7),req.method,u,d||{}));
     }
     // Messages can carry a picture, so they may be larger.
     const data=req.method==='POST'?await body(req,action.startsWith('messages/')?600000:26000):null;

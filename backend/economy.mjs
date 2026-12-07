@@ -11,7 +11,7 @@ const level = xp => Math.floor(Math.sqrt(xp / 5)) + 1;
 
 // ---------- Earning ----------
 const EARN = { message: { coins: 1, cap: 50 }, play: { coins: 2, cap: 10 }, challenge: { coins: 20, cap: 1 }, login: { coins: 5, cap: 1 } };
-async function add(uid, coins) {
+export async function add(uid, coins) {
   await run('INSERT INTO wallets(uid,coins) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET coins=coins+excluded.coins', uid, coins);
 }
 export async function earn(uid, kind) {

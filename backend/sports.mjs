@@ -23,10 +23,10 @@ export const LEAGUES = {
   ucl: ['Champions League', 'soccer', 'uefa.champions', '⚽'],
   f1: ['Formula 1', 'racing', 'f1', '🏎️'],
 };
-const TTL = { scoreboard: 30e3, news: 10 * 60e3, standings: 30 * 60e3 };
+const TTL = { scoreboard: Number(process.env.GOOP_SPORTS_SCOREBOARD_TTL) || 30e3, news: 10 * 60e3, standings: 30 * 60e3 };
 const cache = new Map();
 
-const upstream = () => (process.env.GOOP_SPORTS_UPSTREAM || 'https://site.api.espn.com').replace(/\/$/, '');
+export const upstream = () => (process.env.GOOP_SPORTS_UPSTREAM || 'https://site.api.espn.com').replace(/\/$/, '');
 const str = (v, n = 200) => (v == null ? '' : String(v)).slice(0, n);
 const httpsUrl = v => (/^https:\/\//.test(String(v || '')) ? str(v, 500) : '');
 
@@ -38,7 +38,7 @@ function send(res, status, data, maxAge = 0) {
   res.end(JSON.stringify(data));
 }
 
-async function getJson(url) {
+export async function getJson(url) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 10e3);
   try {
@@ -237,7 +237,7 @@ async function findVideos(league, games) {
   return out;
 }
 
-async function load(league, kind, dates) {
+export async function load(league, kind, dates) {
   const [, sport, slug] = LEAGUES[league];
   const key = league + '/' + kind + '/' + (dates || '');
   const hit = cache.get(key);
