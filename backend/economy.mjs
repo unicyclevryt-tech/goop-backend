@@ -68,6 +68,10 @@ export const ITEMS = [
   { id: 'badge-fire', kind: 'badge', name: '🔥 badge', value: '🔥', price: 80 },
   { id: 'badge-crown', kind: 'badge', name: '👑 badge', value: '👑', price: 300 },
   { id: 'badge-gem', kind: 'badge', name: '💎 badge', value: '💎', price: 500 },
+  // Limited time: only in the shop in December (two also come free from the advent calendar).
+  { id: 'color-holly', kind: 'color', name: 'Holly name', value: '#4ade80', price: 100, season: 12 },
+  { id: 'frame-candy', kind: 'frame', name: 'Candy cane frame', value: '#ef4444', price: 150, season: 12 },
+  { id: 'effect-lights', kind: 'effect', name: 'Holiday lights banner', value: 'lights', price: 200, season: 12 },
   { id: 'badge-goop', kind: 'badge', name: '🟢 Goop badge', value: '🟢', price: 0, level: 3 },
 ];
 const byId = Object.fromEntries(ITEMS.map(i => [i.id, i]));
@@ -140,7 +144,7 @@ export async function economyGet(action, u) {
     const on = await one('SELECT color,frame,effect,badge FROM cosmetics WHERE uid=?', u.id) || {};
     const earnedToday = Object.fromEntries((await all('SELECT kind,n FROM earn_log WHERE uid=? AND day=?', u.id, today())).map(r => [r.kind, Number(r.n)]));
     return { coins: Number(w?.coins || 0), level: lv, earnedToday, caps: EARN, streak: await streakOf(u.id),
-      items: ITEMS.map(i => ({ ...i, owned: i.level ? lv >= i.level : owned.has(i.id), equipped: on[i.kind] === i.id })) };
+      items: ITEMS.filter(i => !i.season || new Date().getUTCMonth() + 1 === i.season || owned.has(i.id)).map(i => ({ ...i, limited: !!i.season, owned: i.level ? lv >= i.level : owned.has(i.id), equipped: on[i.kind] === i.id })) };
   }
   return undefined;
 }
@@ -157,6 +161,7 @@ export async function economyPost(action, u, d) {
     const item = byId[d.item];
     if (!item) fail(404, 'That item is not in the shop.');
     if (item.level) fail(400, 'This one unlocks by itself at level ' + item.level + '.');
+    if (item.season && new Date().getUTCMonth() + 1 !== item.season) fail(400, 'This is a limited-time item. It is back in the shop next December.');
     if (await owns(u.id, item)) return { owned: true };
     const w = await one('SELECT coins FROM wallets WHERE uid=?', u.id);
     if (Number(w?.coins || 0) < item.price) fail(400, 'You need ' + (item.price - Number(w?.coins || 0)) + ' more coins.');

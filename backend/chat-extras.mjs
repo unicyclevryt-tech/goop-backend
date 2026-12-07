@@ -4,6 +4,7 @@ import { one, all, run } from './chat-store.mjs';
 import { fail, clean, rate, permissions, isImage } from './chat-policy.mjs';
 import { usageSummary, health, forgetBlockedCache } from './usage.mjs';
 import { spamShield } from './social.mjs';
+import { showcaseOf } from './hangout.mjs';
 import { earn, levelBonus, cosmeticsFor, championBadges } from './economy.mjs';
 
 const DAY = 86400000;
@@ -135,7 +136,7 @@ export async function profileExtras(target, viewer) {
     presence: shown, bannerColor: x.banner_color || null, bannerPicture: !!x.banner_type, cosmetic,
     ...s, badges, online: shown !== 'offline', playing: shown === 'offline' ? null : playingNow(target.id), listening: shown === 'offline' ? null : listeningNow(target.id),
     look: { color: look.color || null, emoji: look.emoji || null, banner: look.banner || 'none', picture: !!look.avatar_type },
-    favGames: look.fav_games ? JSON.parse(look.fav_games) : [],
+    favGames: look.fav_games ? JSON.parse(look.fav_games) : [], showcase: await showcaseOf(target.id),
     friend: !rel ? 'none' : rel.status === 'friends' ? 'friends' : rel.a === viewer ? 'sent' : 'received',
   };
 }

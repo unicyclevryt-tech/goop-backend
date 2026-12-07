@@ -1,6 +1,7 @@
 import { alertStaff } from './staff-alerts.mjs';
 import { communityGet, communityPost, communityPublic, goopCommand } from './community.mjs';
 import { economyGet, economyPost } from './economy.mjs';
+import { hangoutGet, hangoutPost, hangoutPublic, autoMute, tipsFor } from './hangout.mjs';
 import { socialGet, socialPost, banAppeal } from './social.mjs';
 import { adEarnings } from './ads.mjs';
 import { sportsFun } from './sports-fun.mjs';
@@ -201,6 +202,7 @@ async function messages(room,u,d){
       if(mine.length)message.reactions=reactionEmoji.flatMap(emoji=>{const c=mine.find(x=>x.emoji===emoji);return c?[{emoji,count:Number(c.n),mine:!!c.mine}]:[];});
       return {...message,...(invite?{invite:JSON.parse(invite)}:{}),roles:names?names.split(','):[]};
     });
+    const tips=await tipsFor(list.map(m=>m.id));for(const m of list)if(tips[m.id])m.tips=tips[m.id];
     return {messages:list,...await roomExtras(room,u.id,list)};
   }
   canSpeak(u);
@@ -447,6 +449,7 @@ async function route(action,method,u,d,key) {
     const more=await communityGet(action,u);if(more!==undefined)return more;
     const money=await economyGet(action,u);if(money!==undefined)return money;
     const social=await socialGet(action,u);if(social!==undefined)return social;
+    const hang=await hangoutGet(action,u);if(hang!==undefined)return hang;
     fail(404,'Chat endpoint not found.');
   }
   if(action==='logout'){await run('DELETE FROM sessions WHERE hash=?',key);disconnect(uid,key);endAccountVisits(uid,key);return {};}
@@ -455,6 +458,7 @@ async function route(action,method,u,d,key) {
   { const more=await communityPost(action,u,d,logMod);if(more!==undefined)return more; }
   { const money=await economyPost(action,u,d);if(money!==undefined)return money; }
   { const social=await socialPost(action,u,d,logMod);if(social!==undefined)return social; }
+  { const hang=await hangoutPost(action,u,d);if(hang!==undefined)return hang; }
   if(action==='goop-command'){rate('goop-command:'+uid,30);return {answer:await goopCommand(typeof d.args==='string'?d.args.slice(0,100):'')};}
   if(action==='rooms'){
     requirePerm(u,'manage');canSpeak(u);const name=clean(d.name,'channel name',32);
@@ -579,7 +583,7 @@ async function route(action,method,u,d,key) {
     }
     if(target===uid)fail(400,'Choose another participant.');
     const added=await run('INSERT OR IGNORE INTO reports VALUES(?,?,?,?,?,?)',randomUUID(),uid,target,detail,id,Date.now());
-    if(added)alertStaff('🚩 New report from @'+u.handle+': '+String(detail).slice(0,300));
+    if(added){alertStaff('New report from @'+u.handle+': '+String(detail).slice(0,300));if(await autoMute(target,logMod,t=>currentlyAdmin(t)>0)){disconnect(target);alertStaff('@'+(await getUser(target))?.handle+' was timed out for 15 minutes after 3 reports in an hour.');}}
     return {};
   }
   if(action==='moderate'){
@@ -623,7 +627,7 @@ export async function chat(req,res,pathname,origins){
       closeVisit(Buffer.concat(parts).toString());
       return reply(200,{});
     }
-    if(action==='public-info'&&req.method==='GET')return reply(200,await withStore(false,async()=>({...await publicInfo(),...await communityPublic()})));
+    if(action==='public-info'&&req.method==='GET')return reply(200,await withStore(false,async()=>({...await publicInfo(),...await communityPublic(),...await hangoutPublic()})));
     if(/^public-profile\/[\w:-]{1,80}$/.test(action)&&req.method==='GET'){rate('public-profile:'+req.socket.remoteAddress,120);return reply(200,await withStore(false,()=>publicProfile(action.slice(15))));}
     if(/^public-image\/(avatar|banner)\/[\w:-]{1,80}$/.test(action)&&req.method==='GET'){const [,kind,uid]=action.split('/');return reply(200,await withStore(false,()=>publicImage(kind,uid)));}
     // Ban appeals: banned people can't sign in, so they prove it's their account with the password here.

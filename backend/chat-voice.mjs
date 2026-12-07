@@ -7,6 +7,7 @@ function prune() {
   for(const [id,s] of seats) if (s.seen < Date.now()-90000) seats.delete(id);
 }
 setInterval(prune,15000).unref();
+export const voiceCount = room => { let n = 0; for (const s of seats.values()) if (s.room === room && s.seen > Date.now() - 90000) n++; return n; };
 export function disconnect(uid, session) {
   for (const [id,s] of seats) if(s.uid===uid && (!session || s.session===session)) seats.delete(id);
 }
