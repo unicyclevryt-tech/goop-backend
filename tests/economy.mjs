@@ -17,6 +17,7 @@ let p=await call('profile/amy',amy);ok(p.cosmetic?.color==='#6ee7b7','and on the
 await call('link-visitor',amy,{visitor:'v-amyvisitor1'});
 let s=await (await fetch(G+'/api/plays/score',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({board:'snake',name:'amy',score:30,voter:'v-amyvisitor1'})})).json();
 ok(s.week?.top?.[0]?.name==='amy'&&s.week.endsAt>Date.now(),'weekly leaderboard: '+JSON.stringify(s.week?.top));
+r=await call('claim',amy,{kind:'study'});ok(r.got===15,'study session +15');await call('claim',amy,{kind:'study'});ok((await call('claim',amy,{kind:'study'})).got===0,'study coins twice a day');
 w=await call('wallet',amy);ok(w.streak?.streak===1&&w.streak.playedToday&&w.streak.best===1,'play streak started: '+JSON.stringify(w.streak));
 const gw=await (await fetch(B.replace('/api/chat/','/api/plays/gotw'))).json();ok(gw.gotw&&gw.prizes?.[0]===300&&typeof gw.board==='string'&&gw.week,'game of the week board: '+gw.board);
 console.log('FAILURES:',fails);process.exit(fails?1:0);
