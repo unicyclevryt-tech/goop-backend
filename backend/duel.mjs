@@ -8,6 +8,7 @@
 //   POST /api/duel/<id>/start      {key}                    -> state   (host, games for 3+ players)
 //   POST /api/duel/<id>/move       {key, ...move}           -> state
 //   POST /api/duel/<id>/rematch    {key}                    -> state
+//   POST /api/duel/<id>/switch     {key, game|random:true}  -> state   (host: change game, or party roulette)
 //   GET  /api/duel/<id>?key=…                               -> state
 //
 // Rooms live in memory and end after 2 idle hours.
@@ -34,7 +35,7 @@ function begin(r) { r.winner = null; r.started = true; GAMES[r.game].init(r); r.
 function view(r, seat) {
   const g = GAMES[r.game];
   if (r.started && g.tick) g.tick(r);
-  return { game: r.game, players: r.players.map(p => p ? p.name : null), min: g.min, max: g.max, seat, started: r.started,
+  return { game: r.game, rolled: !!r.rolled, players: r.players.map(p => p ? p.name : null), min: g.min, max: g.max, seat, started: r.started,
     turn: r.started ? r.turn : null, winner: r.winner, seq: r.seq, score: r.score, ...(r.started ? g.view(r, seat) : {}) };
 }
 
@@ -50,7 +51,7 @@ export async function duel(req, res, pathname) {
       rooms.set(id, r);
       return send(res, 200, { id, key, ...view(r, 0) });
     }
-    const m = pathname.match(/^\/api\/duel\/([A-F0-9]{6})(?:\/(join|move|rematch|start))?$/);
+    const m = pathname.match(/^\/api\/duel\/([A-F0-9]{6})(?:\/(join|move|rematch|start|switch))?$/);
     const r = m && rooms.get(m[1]);
     if (!r) return send(res, 404, { error: 'That game has ended or the code is wrong.' });
     r.touched = Date.now();
@@ -74,6 +75,23 @@ export async function duel(req, res, pathname) {
       if (r.started) return send(res, 409, { error: 'It has already started.' });
       if (r.players.length < g.min) return send(res, 409, { error: 'Wait for at least one friend to join.' });
       begin(r); return send(res, 200, view(r, seat));
+    }
+    if (m[2] === 'switch') {
+      // Change the room's game, or let the roulette pick one that fits everyone here. Same room, same code.
+      if (seat !== 0) return send(res, 403, { error: 'Only the person who made the game can change it.' });
+      if (r.started && r.winner === null) return send(res, 409, { error: 'Finish this round first.' });
+      const n = r.players.filter(Boolean).length;
+      if (r.players.includes(null) && d.random) return send(res, 409, { error: 'Wait for your friend to join first.' });
+      const fits = Object.keys(GAMES).filter(k => GAMES[k].min <= Math.max(n, 2) && GAMES[k].max >= n);
+      const others = fits.filter(k => k !== r.game);
+      const next = d.random ? others[Math.floor(Math.random() * others.length)] || r.game : d.game;
+      const ok = d.random ? fits : Object.keys(GAMES).filter(k => GAMES[k].max >= n && (!r.started || GAMES[k].min <= n));
+      if (!ok.includes(next)) return send(res, 400, { error: n < (GAMES[next]?.min || 0) ? 'That game needs at least ' + GAMES[next].min + ' players.' : 'That game does not fit this many players.' });
+      r.game = next; if (GAMES[next].max === 2 && r.players.length < 2) r.players.push(null);
+      if (GAMES[next].max > 2 && r.players.includes(null)) r.players = r.players.filter(Boolean);
+      r.score = Array(Math.max(GAMES[next].max, n)).fill(0); r.rolled = !!d.random;
+      if (n >= GAMES[next].min && (GAMES[next].max === 2 || r.started)) begin(r); else { r.started = false; r.winner = null; r.seq++; }
+      return send(res, 200, view(r, seat));
     }
     if (m[2] === 'rematch') {
       if (!r.started || r.winner === null) return send(res, 409, { error: 'Finish this round first.' });

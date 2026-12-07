@@ -9,6 +9,7 @@
 //   GET  /api/plays/top        -> {"games":[{"source","name","up","down"}]}  best rated, all time
 //   POST /api/plays/score      {board,name,score,voter} -> leaderboard   built-in game scores
 //   GET  /api/plays/scores?board=&voter=         -> {top:[{name,score}],mine}
+//   GET  /api/plays/gotw?voter=                  -> same as scores, for this week's game of the week
 //   GET  /api/plays/hidden     -> {"games":[{"source","name"}]}  reported broken by 3+ visitors in 30 days
 // "voter" is a random ID the browser makes for itself, so one visitor counts once.
 //
@@ -16,7 +17,7 @@
 // Only counters are stored: game, day, count. No account or visitor details.
 import { withStore, one, all, run } from './chat-store.mjs';
 import { fail, rate, clean } from './chat-policy.mjs';
-import { recordWeekly, weekly, payChampions } from './economy.mjs';
+import { recordWeekly, weekly, payChampions, gotwBoard } from './economy.mjs';
 import { reviews, review } from './reviews.mjs';
 
 const SOURCES = new Set(['offline', 'ugs', 'seraph', 'truffled', 'ckv', 'fourgames', 'multiplayer']);
@@ -183,7 +184,7 @@ async function submitScore(req, res) {
   return leaderboard(req, res, d.board, voter);
 }
 let championsCheckedAt = 0;
-async function leaderboard(req, res, boardName, voter) {
+async function leaderboard(req, res, boardName, voter, extra = {}) {
   const board = BOARDS[boardName];
   if (!board || !Object.hasOwn(BOARDS, boardName)) fail(400, 'Unknown leaderboard.');
   await ensure();
@@ -195,7 +196,7 @@ async function leaderboard(req, res, boardName, voter) {
     rows = await all(`SELECT name,score FROM game_scores WHERE board=? ORDER BY score ${board.lower ? 'ASC' : 'DESC'}, day LIMIT 10`, boardName);
     if (voter && /^[A-Za-z0-9_-]{8,40}$/.test(voter)) mine = await one('SELECT name,score FROM game_scores WHERE board=? AND voter=?', boardName, voter);
   });
-  send(res, 200, { board: boardName, lower: !!board.lower, week, top: rows.map(r => ({ name: r.name, score: Number(r.score) })), mine: mine ? { name: mine.name, score: Number(mine.score) } : null });
+  send(res, 200, { ...extra, board: boardName, lower: !!board.lower, week, top: rows.map(r => ({ name: r.name, score: Number(r.score) })), mine: mine ? { name: mine.name, score: Number(mine.score) } : null });
 }
 
 let topCache = { at: 0, body: null };
@@ -247,6 +248,7 @@ export async function plays(req, res, pathname) {
     if (action === 'score') { if (req.method !== 'POST') fail(405, 'Method not allowed.'); return await submitScore(req, res); }
     if (action === 'reviews') { const q = new URL(req.url, 'http://x').searchParams; return send(res, 200, await reviews(validGame({ source: q.get('source'), name: q.get('name') }), q.get('voter'))); }
     if (action === 'review') { if (req.method !== 'POST') fail(405, 'Method not allowed.'); const d = await readJson(req); return send(res, 200, await review(validGame(d), validVoter(d.voter), d, clientIp(req))); }
+    if (action === 'gotw') { const q = new URL(req.url, 'http://x').searchParams; return await leaderboard(req, res, gotwBoard(), q.get('voter'), { gotw: true, prizes: [300, 200, 100] }); }
     if (action === 'scores') { const q = new URL(req.url, 'http://x').searchParams; return await leaderboard(req, res, q.get('board'), q.get('voter')); }
     if (action === 'hit') {
       if (req.method !== 'POST') fail(405, 'Method not allowed.');

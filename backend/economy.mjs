@@ -23,6 +23,20 @@ export async function earn(uid, kind) {
   return e.coins;
 }
 // A level-up bonus the first time someone reaches a level: 25 coins times the level.
+// Play streaks: playing on days in a row. Milestones pay a bonus once per streak.
+const STREAK_BONUS = { 3: 15, 7: 40, 14: 80, 30: 200 };
+export async function playStreak(uid) {
+  const d = today(), row = await one('SELECT last,streak,best FROM play_streaks WHERE uid=?', uid);
+  if (row && Number(row.last) === d) return { streak: Number(row.streak), best: Number(row.best), bonus: 0 };
+  const streak = row && Number(row.last) === d - 1 ? Number(row.streak) + 1 : 1, best = Math.max(streak, Number(row?.best || 0));
+  await run('INSERT INTO play_streaks(uid,last,streak,best) VALUES(?,?,?,?) ON CONFLICT(uid) DO UPDATE SET last=excluded.last,streak=excluded.streak,best=excluded.best', uid, d, streak, best);
+  const bonus = STREAK_BONUS[streak] || 0; if (bonus) await add(uid, bonus);
+  return { streak, best, bonus };
+}
+async function streakOf(uid) {
+  const row = await one('SELECT last,streak,best FROM play_streaks WHERE uid=?', uid), d = today();
+  return { streak: row && Number(row.last) >= d - 1 ? Number(row.streak) : 0, best: Number(row?.best || 0), playedToday: !!row && Number(row.last) === d, milestones: STREAK_BONUS };
+}
 export async function levelBonus(uid) {
   const xp = Number((await one('SELECT sum(msgs) AS n FROM user_activity WHERE uid=?', uid))?.n || 0), lv = level(xp);
   const done = Number((await one('SELECT level FROM level_paid WHERE uid=?', uid))?.level || 1);
@@ -86,6 +100,10 @@ export async function weekly(board, lower) {
   const endsAt = (week + 1) * 7 * DAY - 3 * DAY;
   return { top: top.map(r => ({ name: r.name, score: Number(r.score) })), champion: last ? { name: last.name, score: Number(last.score) } : null, endsAt };
 }
+// Game of the week: one built-in game a week gets a bigger tournament. The top 3 win 300, 200 and 100 coins
+// on top of the usual prize, and a "Game of the week" badge for the next week.
+export const GOTW_BOARDS = ['2048', 'snake', 'flap', 'word', 'mines-medium', 'sudoku-medium'];
+export const gotwBoard = (week = weekOf(today())) => GOTW_BOARDS[week % GOTW_BOARDS.length];
 // Last week's winners get 100 coins and a trophy badge (through the browsers they've signed in to chat on).
 const LOWER = b => /^(mines|sudoku)-/.test(b);
 export async function payChampions() {
@@ -98,12 +116,18 @@ export async function payChampions() {
     const who = top && await one('SELECT uid FROM user_visitors WHERE visitor=?', top.voter);
     if (who) { await add(who.uid, 100); await run('INSERT OR IGNORE INTO champions(uid,week,board) VALUES(?,?,?)', who.uid, week, board); }
   }
+  const g = gotwBoard(week);
+  const top3 = await all(`SELECT voter FROM game_scores_week WHERE board=? AND week=? ORDER BY score ${LOWER(g) ? 'ASC' : 'DESC'} LIMIT 3`, g, week);
+  for (const [i, t] of top3.entries()) {
+    const who = await one('SELECT uid FROM user_visitors WHERE visitor=?', t.voter);
+    if (who) { await add(who.uid, [300, 200, 100][i]); await run('INSERT OR IGNORE INTO champions(uid,week,board) VALUES(?,?,?)', who.uid, week, 'gotw-' + (i + 1)); }
+  }
   await run("INSERT INTO site_settings(key,value) VALUES('champions-paid',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(week));
 }
 export async function championBadges(uid) {
   const rows = await all('SELECT board FROM champions WHERE uid=? AND week>=?', uid, weekOf(today()) - 1);
   const names = { '2048': '2048', snake: 'Snake', flap: 'Goop Flap', word: 'Goop Word', 'mines-easy': 'Minesweeper', 'mines-medium': 'Minesweeper', 'sudoku-easy': 'Sudoku', 'sudoku-medium': 'Sudoku', 'sudoku-hard': 'Sudoku' };
-  return [...new Set(rows.map(r => '🏆 ' + (names[r.board] || r.board) + ' champion'))];
+  return [...new Set(rows.map(r => /^gotw-\d$/.test(r.board) ? 'Game of the week ' + ['winner', 'runner-up', 'third place'][r.board.slice(5) - 1] : (names[r.board] || r.board) + ' champion'))];
 }
 
 // ---------- Requests from signed-in chat members ----------
@@ -115,7 +139,7 @@ export async function economyGet(action, u) {
     const owned = new Set((await all('SELECT item FROM owned_items WHERE uid=?', u.id)).map(r => r.item));
     const on = await one('SELECT color,frame,effect,badge FROM cosmetics WHERE uid=?', u.id) || {};
     const earnedToday = Object.fromEntries((await all('SELECT kind,n FROM earn_log WHERE uid=? AND day=?', u.id, today())).map(r => [r.kind, Number(r.n)]));
-    return { coins: Number(w?.coins || 0), level: lv, earnedToday, caps: EARN,
+    return { coins: Number(w?.coins || 0), level: lv, earnedToday, caps: EARN, streak: await streakOf(u.id),
       items: ITEMS.map(i => ({ ...i, owned: i.level ? lv >= i.level : owned.has(i.id), equipped: on[i.kind] === i.id })) };
   }
   return undefined;
@@ -125,7 +149,8 @@ export async function economyPost(action, u, d) {
     rate('claim:' + u.id, 30);
     if (!['play', 'challenge', 'login'].includes(d.kind)) fail(400, 'Unknown reward.');
     const got = await earn(u.id, d.kind);
-    return { got, coins: Number((await one('SELECT coins FROM wallets WHERE uid=?', u.id))?.coins || 0) };
+    const streak = d.kind === 'play' ? await playStreak(u.id) : undefined;
+    return { got, streak, coins: Number((await one('SELECT coins FROM wallets WHERE uid=?', u.id))?.coins || 0) };
   }
   if (action === 'buy') {
     rate('buy:' + u.id, 30);

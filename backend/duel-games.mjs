@@ -359,4 +359,180 @@ const typing = {
   },
 };
 
-export const GAMES = { ttt: lineGame(3, 3, 3, false), c4: lineGame(7, 6, 4, true), chess, checkers, ships, cards, trivia, typing };
+
+// ---------- Mancala: 6 pits each plus a store; sow stones to the right, capture across, land in your store to go again. ----------
+// Pits 0-5 and store 6 belong to seat 0; pits 7-12 and store 13 to seat 1.
+const mancala = {
+  min: 2, max: 2,
+  init(r) { r.s = { pits: [4, 4, 4, 4, 4, 4, 0, 4, 4, 4, 4, 4, 4, 0], last: null }; r.turn = r.starter; },
+  move(r, seat, d) {
+    const p = r.s.pits, pit = Number(d.pit), base = seat * 7, store = base + 6, skip = seat ? 6 : 13;
+    if (!Number.isInteger(pit) || pit < base || pit > base + 5 || !p[pit]) no('Pick one of your pits with stones in it.');
+    let n = p[pit], i = pit; p[pit] = 0;
+    while (n) { i = (i + 1) % 14; if (i === skip) continue; p[i]++; n--; }
+    r.s.last = { from: pit, to: i };
+    if (i >= base && i <= base + 5 && p[i] === 1 && p[12 - i]) { p[store] += p[12 - i] + 1; p[i] = 0; p[12 - i] = 0; }
+    const side = k => p.slice(k * 7, k * 7 + 6).reduce((a, b) => a + b, 0);
+    if (!side(0) || !side(1)) {
+      for (const k of [0, 1]) for (let j = k * 7; j < k * 7 + 6; j++) { p[k * 7 + 6] += p[j]; p[j] = 0; }
+      return end(r, p[6] === p[13] ? -1 : p[6] > p[13] ? 0 : 1);
+    }
+    if (i !== store) r.turn = 1 - seat;
+  },
+  view: r => ({ pits: r.s.pits, last: r.s.last }),
+};
+
+// ---------- Dots and Boxes: 5x5 boxes. Lines 0-29 are horizontal (6 rows of 5), 30-59 vertical (5 rows of 6). ----------
+const DB = 5;
+const boxLines = b => { const y = Math.floor(b / DB), x = b % DB; return [y * DB + x, (y + 1) * DB + x, 30 + y * (DB + 1) + x, 30 + y * (DB + 1) + x + 1]; };
+const dots = {
+  min: 2, max: 2,
+  init(r) { r.s = { lines: Array(60).fill(-1), boxes: Array(DB * DB).fill(-1), last: null }; r.turn = r.starter; },
+  move(r, seat, d) {
+    const s = r.s, l = Number(d.line);
+    if (!Number.isInteger(l) || l < 0 || l > 59 || s.lines[l] !== -1) no('Pick a line nobody has drawn.');
+    s.lines[l] = seat; s.last = l; let made = 0;
+    for (let b = 0; b < DB * DB; b++) if (s.boxes[b] === -1 && boxLines(b).includes(l) && boxLines(b).every(x => s.lines[x] !== -1)) { s.boxes[b] = seat; made++; }
+    if (!s.boxes.includes(-1)) { const a = s.boxes.filter(x => x === 0).length, b = DB * DB - a; return end(r, a === b ? -1 : a > b ? 0 : 1); }
+    if (!made) r.turn = 1 - seat;
+  },
+  view: r => ({ lines: r.s.lines, boxes: r.s.boxes, last: r.s.last, size: DB }),
+};
+
+// ---------- Draw and guess: each player draws a word in turn while the others type guesses. ----------
+const WORDS = ['apple', 'banana', 'pizza', 'rocket', 'castle', 'guitar', 'rainbow', 'snowman', 'dragon', 'robot', 'pirate', 'volcano', 'bicycle', 'cactus', 'penguin',
+  'octopus', 'lighthouse', 'umbrella', 'spider', 'tornado', 'mermaid', 'skateboard', 'campfire', 'butterfly', 'dinosaur', 'helicopter', 'sandwich', 'island', 'ghost',
+  'crown', 'basketball', 'telescope', 'waterfall', 'airplane', 'giraffe', 'hamburger', 'ladder', 'mountain', 'scissors', 'treasure', 'unicorn', 'zombie', 'snail',
+  'cupcake', 'kite', 'anchor', 'bridge', 'candle', 'dolphin', 'elephant', 'fireworks', 'glasses', 'hammer', 'igloo', 'jellyfish', 'keyboard', 'lemon', 'moon', 'ninja',
+  'owl', 'pyramid', 'rainstorm', 'shark', 'tent', 'violin', 'whale', 'yo-yo', 'backpack', 'carrot', 'drum', 'egg', 'flower', 'goldfish', 'house', 'ice cream', 'jungle', 'key'];
+const D_TIME = 80000, D_REVEAL = 5000, MAX_STROKES = 800;
+const norm = t => String(t || '').toLowerCase().replace(/[^a-z]/g, '');
+function drawRound(r) {
+  const s = r.s;
+  s.drawer = (r.starter + s.round) % s.points.length; s.word = s.words[s.round];
+  s.strokes = []; s.guessed = []; s.phase = 'draw'; s.until = Date.now() + D_TIME; s.reveal = null;
+}
+const draw = {
+  min: 2, max: 8,
+  init(r) {
+    const n = seats(r);
+    r.s = { round: 0, rounds: n, words: shuffle([...WORDS]).slice(0, n), points: Array(n).fill(0), chat: [] };
+    drawRound(r); r.turn = null;
+  },
+  tick(r) {
+    const s = r.s, now = Date.now();
+    if (s.phase === 'draw' && (now > s.until || s.guessed.length >= s.points.length - 1)) {
+      s.phase = 'reveal'; s.reveal = s.word; s.until = now + D_REVEAL; r.seq++;
+    } else if (s.phase === 'reveal' && now > s.until) {
+      s.round++; r.seq++;
+      if (s.round >= s.rounds) { s.phase = 'done'; const best = Math.max(...s.points); end(r, s.points.filter(p => p === best).length > 1 ? -1 : s.points.indexOf(best)); }
+      else drawRound(r);
+    }
+  },
+  move(r, seat, d) {
+    const s = r.s, name = r.players[seat].name;
+    if (s.phase !== 'draw') no('Wait for the next round.');
+    if (seat === s.drawer) {
+      if (d.clear) { s.strokes = []; return; }
+      const pts = d.stroke;
+      if (!Array.isArray(pts) || pts.length < 1 || pts.length > 400 || !pts.every(p => Array.isArray(p) && p.length === 2 && p.every(v => Number.isFinite(v) && v >= 0 && v <= 1))) no('Bad stroke.');
+      if (s.strokes.length >= MAX_STROKES) no('The picture is full. Clear it to keep drawing.');
+      const color = /^#[0-9a-f]{6}$/i.test(d.color) ? d.color : '#111111', width = Math.min(24, Math.max(2, Number(d.width) || 4));
+      s.strokes.push({ c: color, w: width, p: pts.map(([x, y]) => [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000]) });
+      return;
+    }
+    if (typeof d.guess !== 'string' || !d.guess.trim()) no('Type a guess.');
+    if (s.guessed.includes(seat)) no('You already got it. Wait for the others.');
+    const text = d.guess.trim().slice(0, 60);
+    if (norm(text) === norm(s.word)) {
+      s.guessed.push(seat);
+      s.points[seat] += 100 + Math.round(100 * Math.max(0, s.until - Date.now()) / D_TIME);
+      s.points[s.drawer] += 50;
+      s.chat.push({ name, text: name + ' guessed the word!', good: true });
+      draw.tick(r);
+    } else s.chat.push({ name, text });
+    if (s.chat.length > 60) s.chat.splice(0, s.chat.length - 60);
+  },
+  view(r, seat) {
+    const s = r.s, drawing = seat === s.drawer;
+    return { phase: s.phase, round: s.round + 1, rounds: s.rounds, drawer: s.drawer, left: Math.max(0, s.until - Date.now()), points: s.points, strokes: s.strokes, chat: s.chat,
+      guessed: s.guessed, word: drawing || s.phase !== 'draw' || s.guessed.includes(seat) ? s.word : null, hint: s.word.replace(/[a-z]/gi, '_'), reveal: s.reveal };
+  },
+};
+
+// ---------- Mafia: hidden roles. At night the mafia pick someone; the doctor protects one person.
+// By day everyone talks and votes someone out. Town wins when the mafia are gone; mafia win when they match the town. ----------
+const NIGHT = 45000, DAY_T = 120000, M_REVEAL = 6000;
+const alive = s => s.alive.map((a, i) => a ? i : -1).filter(i => i >= 0);
+function mafiaCheck(r) {
+  const s = r.s, live = alive(s), m = live.filter(i => s.roles[i] === 'mafia').length;
+  if (!m) { s.won = 'town'; s.phase = 'done'; end(r, -1); return true; }
+  if (m >= live.length - m) { s.won = 'mafia'; s.phase = 'done'; end(r, -1); return true; }
+  return false;
+}
+function mafiaNext(r, phase) {
+  const s = r.s; s.phase = phase; s.until = Date.now() + (phase === 'night' ? NIGHT : DAY_T); s.votes = {}; s.kill = {}; s.save = null; if (phase === 'night') s.day++;
+}
+const mafia = {
+  min: 4, max: 10,
+  init(r) {
+    const n = seats(r), roles = Array(n).fill('town'), order = shuffle([...Array(n).keys()]);
+    const m = n >= 8 ? 3 : n >= 6 ? 2 : 1;
+    for (let k = 0; k < m; k++) roles[order[k]] = 'mafia';
+    if (n >= 5) roles[order[m]] = 'doctor';
+    r.s = { roles, alive: Array(n).fill(true), day: 0, log: ['Night falls. Everyone has a secret role.'], chat: [], mchat: [], won: null };
+    mafiaNext(r, 'night'); r.turn = null;
+  },
+  tick(r) {
+    const s = r.s, now = Date.now(); if (s.phase === 'done') return;
+    const live = alive(s);
+    if (s.phase === 'night') {
+      const mafs = live.filter(i => s.roles[i] === 'mafia'), doc = live.find(i => s.roles[i] === 'doctor');
+      if (now <= s.until && !(mafs.every(i => i in s.kill) && (doc === undefined || s.save !== null))) return;
+      const tally = {}; for (const t of Object.values(s.kill)) tally[t] = (tally[t] || 0) + 1;
+      const top = Object.entries(tally).sort((a, b) => b[1] - a[1]);
+      const target = top.length && (top.length === 1 || top[0][1] > top[1][1]) ? Number(top[0][0]) : top.length ? Number(top[randomInt(top.length)][0]) : null;
+      if (target === null) s.log.push('Night ' + s.day + ': the mafia did nothing.');
+      else if (target === s.save) s.log.push('Night ' + s.day + ': the mafia struck, but the doctor saved ' + r.players[target].name + '.');
+      else { s.alive[target] = false; s.log.push('Night ' + s.day + ': ' + r.players[target].name + ' was taken out. They were ' + (s.roles[target] === 'mafia' ? 'mafia' : s.roles[target] === 'doctor' ? 'the doctor' : 'town') + '.'); }
+      r.seq++; if (!mafiaCheck(r)) mafiaNext(r, 'day');
+    } else if (s.phase === 'day') {
+      if (now <= s.until && Object.keys(s.votes).length < live.length) return;
+      const tally = {}; for (const t of Object.values(s.votes)) tally[t] = (tally[t] || 0) + 1;
+      const top = Object.entries(tally).sort((a, b) => b[1] - a[1]);
+      if (!top.length || top[0][0] === '-1' || (top.length > 1 && top[0][1] === top[1][1])) s.log.push('Day ' + s.day + ': the town could not agree. Nobody was voted out.');
+      else { const t = Number(top[0][0]); s.alive[t] = false; s.log.push('Day ' + s.day + ': the town voted out ' + r.players[t].name + '. They were ' + (s.roles[t] === 'mafia' ? 'mafia' : s.roles[t] === 'doctor' ? 'the doctor' : 'town') + '.'); }
+      r.seq++; if (!mafiaCheck(r)) mafiaNext(r, 'night');
+    }
+  },
+  move(r, seat, d) {
+    const s = r.s, name = r.players[seat].name;
+    if (s.phase === 'done') no('The game is over.');
+    if (!s.alive[seat]) no('You are out. You can watch, but not talk or vote.');
+    if (typeof d.say === 'string') {
+      const text = d.say.trim().slice(0, 200); if (!text) no('Type something.');
+      if (s.phase === 'night') { if (s.roles[seat] !== 'mafia') no('Everyone is asleep. Talk in the day.'); s.mchat.push({ name, text }); if (s.mchat.length > 60) s.mchat.shift(); }
+      else { s.chat.push({ name, text }); if (s.chat.length > 80) s.chat.shift(); }
+      return;
+    }
+    const t = Number(d.target);
+    if (!Number.isInteger(t) || (t !== -1 && (t < 0 || t >= s.alive.length || !s.alive[t]))) no('Pick someone still in the game.');
+    if (s.phase === 'night') {
+      if (s.roles[seat] === 'mafia') { if (t === -1 || s.roles[t] === 'mafia') no('Pick someone who is not mafia.'); s.kill[seat] = t; }
+      else if (s.roles[seat] === 'doctor') { if (t === -1) no('Pick someone to protect.'); s.save = t; }
+      else no('You are asleep. Wait for the day.');
+    } else s.votes[seat] = t;
+    mafia.tick(r);
+  },
+  view(r, seat) {
+    const s = r.s, role = s.roles[seat], over = s.phase === 'done';
+    return { phase: s.phase, day: s.day, left: Math.max(0, (s.until || 0) - Date.now()), alive: s.alive, log: s.log.slice(-20), chat: s.chat.slice(-40), won: s.won,
+      role: seat >= 0 ? role : null,
+      mafia: over || role === 'mafia' ? s.roles.map((x, i) => x === 'mafia' ? i : -1).filter(i => i >= 0) : [],
+      roles: over ? s.roles : null,
+      mchat: role === 'mafia' || over ? s.mchat.slice(-30) : [],
+      votes: s.phase === 'day' ? s.votes : {}, myPick: s.phase === 'night' ? (role === 'mafia' ? s.kill[seat] ?? null : role === 'doctor' ? s.save : null) : s.votes[seat] ?? null };
+  },
+};
+
+export const GAMES = { ttt: lineGame(3, 3, 3, false), c4: lineGame(7, 6, 4, true), chess, checkers, ships, cards, trivia, typing, mancala, dots, draw, mafia };

@@ -71,4 +71,44 @@ await new Promise(res=>setTimeout(res,r.startsIn+50));
 ok((await post('/'+r1.id+'/move',{key:r1.key,finish:r.text})).status===400,'instant finish refused as too fast');
 r=await post('/'+r1.id+'/move',{key:r1.key,progress:10});ok(r.progress[0]===10,'progress shared');
 ok((await post('/'+r1.id+'/move',{key:r1.key,finish:'wrong'})).status===400,'wrong text refused');
+
+// ---- mancala: extra turn in your store, capture ----
+let m1=await post('',{game:'mancala',name:'amy'});let m2=await post('/'+m1.id+'/join',{name:'bob'});
+ok(m2.pits?.length===14&&m2.pits[0]===4,'mancala board');
+r=await post('/'+m1.id+'/move',{key:m1.key,pit:2});ok(r.pits[6]===1&&r.turn===0,'landing in your store gives another turn');
+ok((await post('/'+m1.id+'/move',{key:m1.key,pit:9})).status===400,'cannot take from the other side');
+r=await post('/'+m1.id+'/move',{key:m1.key,pit:0});ok(r.turn===1,'turn passes');
+// ---- dots and boxes: closing a box scores and keeps the turn ----
+let d1=await post('',{game:'dots',name:'amy'});let d2=await post('/'+d1.id+'/join',{name:'bob'});
+for(const [k,l] of [[d1,0],[d2,5],[d1,30]])await post('/'+d1.id+'/move',{key:k.key,line:l});
+r=await post('/'+d1.id+'/move',{key:d2.key,line:31});ok(r.boxes[0]===1&&r.turn===1,'box closed, same player again');
+ok((await post('/'+d1.id+'/move',{key:d2.key,line:31})).status===400,'line already drawn');
+// ---- draw and guess ----
+let p1=await post('',{game:'draw',name:'amy'});let p2=await post('/'+p1.id+'/join',{name:'bob'});let p3=await post('/'+p1.id+'/join',{name:'cat'});
+r=await post('/'+p1.id+'/start',{key:p1.key});const drawer=[p1,p2,p3][r.drawer];const guessers=[p1,p2,p3].filter(x=>x!==drawer);
+let dv=await (await fetch(G+'/'+p1.id+'?key='+drawer.key)).json();ok(typeof dv.word==='string'&&dv.word.length>1,'drawer sees the word');
+let gv=await (await fetch(G+'/'+p1.id+'?key='+guessers[0].key)).json();ok(gv.word===null&&gv.hint.length===dv.word.length,'guessers see only a hint');
+r=await post('/'+p1.id+'/move',{key:drawer.key,stroke:[[0.1,0.1],[0.5,0.5]],color:'#ff0000'});ok(r.strokes.length===1,'stroke shared');
+ok((await post('/'+p1.id+'/move',{key:guessers[0].key,stroke:[[0,0]]})).status===400,'only the drawer draws');
+r=await post('/'+p1.id+'/move',{key:guessers[0].key,guess:'definitely wrong'});ok(r.chat.at(-1).text==='definitely wrong','wrong guesses show in the chat');
+r=await post('/'+p1.id+'/move',{key:guessers[0].key,guess:dv.word.toUpperCase()});ok(r.word===dv.word&&r.points[r.seat]>100&&r.points[dv.seat]===50,'right guess scores for guesser and drawer');
+r=await post('/'+p1.id+'/move',{key:guessers[1].key,guess:dv.word});ok(r.phase==='reveal','everyone guessed: the word is revealed');
+// ---- mafia ----
+const ms=[await post('',{game:'mafia',name:'p0'})];for(let i=1;i<5;i++)ms.push({...(await post('/'+ms[0].id+'/join',{name:'p'+i}))});
+r=await post('/'+ms[0].id+'/start',{key:ms[0].key});ok(r.phase==='night'&&['mafia','town','doctor'].includes(r.role),'mafia starts at night with a secret role');
+const views=await Promise.all(ms.map(x=>fetch(G+'/'+ms[0].id+'?key='+x.key).then(r=>r.json())));
+const maf=views.findIndex(v=>v.role==='mafia'),doc=views.findIndex(v=>v.role==='doctor'),town=views.findIndex(v=>v.role==='town');
+ok(maf>=0&&doc>=0&&views.filter(v=>v.role==='mafia').length===1,'one mafia and a doctor with 5 players');
+ok(views[town].mafia.length===0&&views[maf].mafia.includes(maf),'only the mafia know who the mafia are');
+ok((await post('/'+ms[0].id+'/move',{key:ms[town].key,target:maf})).status===400,'town sleeps at night');
+await post('/'+ms[0].id+'/move',{key:ms[doc].key,target:town});
+r=await post('/'+ms[0].id+'/move',{key:ms[maf].key,target:town});ok(r.phase==='day'&&r.alive[town]&&/saved/.test(r.log.at(-1)),'the doctor saves the target');
+r=await post('/'+ms[0].id+'/move',{key:ms[town].key,say:'I think it is p'+maf});ok(r.chat.length===1,'day chat');
+for(let i=0;i<5;i++)r=await post('/'+ms[0].id+'/move',{key:ms[i].key,target:i===maf?town:maf});
+ok(r.winner===-1&&r.won==='town'&&r.roles,'voting out the only mafia wins for the town');
+// ---- party roulette / switching games ----
+let rl1=await post('',{game:'ttt',name:'amy'});let rl2=await post('/'+rl1.id+'/join',{name:'bob'});
+ok((await post('/'+rl1.id+'/switch',{key:rl2.key,random:true})).status===403,'only the host spins');
+await post('/'+rl1.id+'/move',{key:rl1.key,resign:true});
+r=await post('/'+rl1.id+'/switch',{key:rl1.key,random:true});ok(r.game!=='ttt'&&r.rolled&&r.started&&r.min<=2,'roulette picks another game for 2 players: '+r.game);
 console.log('FAILURES:',fails);process.exit(fails?1:0);
