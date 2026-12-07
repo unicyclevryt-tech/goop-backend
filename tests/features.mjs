@@ -11,7 +11,7 @@ await new Promise(res=>http.get(B+'visit-connection',{headers:{Authorization:'Be
 let r=await call('messages/general',{token:amy,data:{poll:{question:'What should we play?',options:['Slope','Retro Bowl','2048']},nonce:nonce()}});ok(r.id,'poll posted');const pid=r.id;
 r=await call('messages/general',{token:amy,data:{poll:{question:'One answer?',options:['only']},nonce:nonce()}});ok(r.status===400,'poll needs 2+ answers');
 await call('vote',{token:bob,data:{room:'general',message:pid,choice:1}});await call('vote',{token:amy,data:{room:'general',message:pid,choice:1}});
-let m=(await call('messages/general',{token:bob})).messages.find(x=>x.id===pid);ok(m.text==='📊 What should we play?'&&m.poll.options[1].votes===2&&m.poll.mine===1,'votes counted: '+JSON.stringify(m.poll));
+let m=(await call('messages/general',{token:bob})).messages.find(x=>x.id===pid);ok(m.text==='Poll: What should we play?'&&m.poll.options[1].votes===2&&m.poll.mine===1,'votes counted: '+JSON.stringify(m.poll));
 await call('vote',{token:bob,data:{room:'general',message:pid,choice:2}});m=(await call('messages/general',{token:bob})).messages.find(x=>x.id===pid);ok(m.poll.options[1].votes===1&&m.poll.options[2].votes===1&&m.poll.mine===2,'changing vote moves it');
 await call('vote',{token:bob,data:{room:'general',message:pid,choice:2}});m=(await call('messages/general',{token:bob})).messages.find(x=>x.id===pid);ok(m.poll.mine===null,'voting again takes it back');
 // pins

@@ -104,11 +104,11 @@ async function recapText() {
   const joined = Number((await one('SELECT count(*) AS n FROM profiles WHERE joined>?', Date.now() - 7 * DAY)).n);
   const messages = Number((await one('SELECT sum(msgs) AS n FROM user_activity WHERE day>?', week)).n || 0);
   const events = await upcomingEvents(null, 2);
-  return '📰 Goop weekly recap\n' +
-    (games.length ? '🎮 Top games: ' + games.map(g => g.name).join(', ') + '\n' : '') +
-    (people.length ? '💬 Most active: ' + people.map(p => p.label).join(', ') + '\n' : '') +
-    '👋 New members: ' + joined + ' · ' + messages + ' messages this week' +
-    (events.length ? '\n📅 Coming up: ' + events.map(e => e.title + ' (' + new Date(e.starts).toUTCString().slice(0, 16) + ')').join(', ') : '');
+  return 'Goop weekly recap\n' +
+    (games.length ? 'Top games: ' + games.map(g => g.name).join(', ') + '\n' : '') +
+    (people.length ? 'Most active: ' + people.map(p => p.label).join(', ') + '\n' : '') +
+    'New members: ' + joined + ' · ' + messages + ' messages this week' +
+    (events.length ? '\nComing up: ' + events.map(e => e.title + ' (' + new Date(e.starts).toUTCString().slice(0, 16) + ')').join(', ') : '');
 }
 export async function postRecapIfDue(force = false) {
   const now = new Date();
@@ -137,29 +137,29 @@ export async function goopCommand(input) {
   switch ((cmd || 'help').toLowerCase()) {
     case 'status': {
       const s = statusInfo();
-      const parts = Object.entries(s.services || {}).map(([k, v]) => (v.state === 'ok' ? '✅ ' : v.state === 'down' ? '⚠️ ' : '⚪ ') + k);
-      return '🟢 Goop is online' + (parts.length ? ' · ' + parts.join(' · ') : '');
+      const parts = Object.entries(s.services || {}).map(([k, v]) => k + (v.state === 'ok' ? ' ok' : v.state === 'down' ? ' down' : ' idle'));
+      return 'Goop is online' + (parts.length ? ' · ' + parts.join(' · ') : '');
     }
     case 'top': {
       const games = await safeAll('SELECT name,sum(plays) AS n FROM game_plays WHERE day>? GROUP BY source,name ORDER BY n DESC LIMIT 5', today() - 7);
-      return games.length ? '🎮 Top games this week:\n' + games.map((g, i) => (i + 1) + '. ' + g.name).join('\n') : 'No games played this week yet.';
+      return games.length ? 'Top games this week:\n' + games.map((g, i) => (i + 1) + '. ' + g.name).join('\n') : 'No games played this week yet.';
     }
     case 'leaderboard': {
       const rows = await all('SELECT u.label,sum(a.msgs) AS n FROM user_activity a JOIN users u ON u.id=a.uid WHERE a.day>? GROUP BY a.uid ORDER BY n DESC LIMIT 5', today() - 7);
-      return rows.length ? '🏆 Most active this week:\n' + rows.map((r, i) => (i + 1) + '. ' + r.label + ' (' + r.n + ')').join('\n') : 'Nobody has chatted this week yet.';
+      return rows.length ? 'Most active this week:\n' + rows.map((r, i) => (i + 1) + '. ' + r.label + ' (' + r.n + ')').join('\n') : 'Nobody has chatted this week yet.';
     }
     case 'events': {
       const ev = await upcomingEvents(null, 5);
-      return ev.length ? '📅 Upcoming:\n' + ev.map(e => '• ' + e.title + ' — ' + new Date(e.starts).toUTCString().replace(/:\d\d GMT$/, ' UTC') + ' (' + e.going + ' going)').join('\n') : 'No events planned right now.';
+      return ev.length ? 'Upcoming:\n' + ev.map(e => '• ' + e.title + ' — ' + new Date(e.starts).toUTCString().replace(/:\d\d GMT$/, ' UTC') + ' (' + e.going + ' going)').join('\n') : 'No events planned right now.';
     }
-    case 'link': case 'links': return links().length ? '🔗 Goop: ' + links().join(' · ') : '🔗 Ask staff for the current Goop link.';
+    case 'link': case 'links': return links().length ? 'Goop: ' + links().join(' · ') : 'Ask staff for the current Goop link.';
     case 'profile': {
       if (!/^[\w-]{3,24}$/.test(arg)) return 'Use: /goop profile username';
       const who = await one('SELECT id,handle,label FROM users WHERE handle=?', arg);
       if (!who) return 'No Goop account is called ' + arg + '.';
       const xp = Number((await one('SELECT sum(msgs) AS n FROM user_activity WHERE uid=?', who.id)).n || 0);
       const base = links()[0] ? links()[0].replace(/\/$/, '') : '';
-      return '👤 ' + who.label + ' (@' + who.handle + ') · level ' + (Math.floor(Math.sqrt(xp / 5)) + 1) + ' · ' + xp + ' XP' + (base ? '\n' + base + '/u/' + who.handle : '');
+      return '' + who.label + ' (@' + who.handle + ') · level ' + (Math.floor(Math.sqrt(xp / 5)) + 1) + ' · ' + xp + ' XP' + (base ? '\n' + base + '/u/' + who.handle : '');
     }
     default:
       return 'Try: /goop status · /goop top · /goop leaderboard · /goop events · /goop link · /goop profile name';

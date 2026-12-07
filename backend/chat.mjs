@@ -213,7 +213,7 @@ async function messages(room,u,d){
     const options=Array.isArray(d.poll?.options)?d.poll.options.map(o=>typeof o==='string'?o.trim():'').filter(Boolean):[];
     if(options.length<2||options.length>6)fail(400,'A poll needs 2 to 6 answers.');
     poll={question:clean(d.poll.question,'message',200),options:options.map(o=>clean(o,'message',80)),ends:pollEnds(d)};
-    d={...d,text:'📊 '+poll.question};
+    d={...d,text:'Poll: '+poll.question};
   }
   let image=null;
   if(d.image!==undefined && !card){

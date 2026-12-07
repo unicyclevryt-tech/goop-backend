@@ -64,15 +64,15 @@ export const ITEMS = [
   { id: 'effect-sparkle', kind: 'effect', name: 'Sparkle banner', value: 'sparkle', price: 150 },
   { id: 'effect-snow', kind: 'effect', name: 'Snowy banner', value: 'snow', price: 150 },
   { id: 'effect-glow', kind: 'effect', name: 'Glowing banner', value: 'glow', price: 0, level: 15 },
-  { id: 'badge-star', kind: 'badge', name: '⭐ badge', value: '⭐', price: 80 },
-  { id: 'badge-fire', kind: 'badge', name: '🔥 badge', value: '🔥', price: 80 },
-  { id: 'badge-crown', kind: 'badge', name: '👑 badge', value: '👑', price: 300 },
-  { id: 'badge-gem', kind: 'badge', name: '💎 badge', value: '💎', price: 500 },
+  { id: 'badge-star', kind: 'badge', name: 'Star badge', value: '★', price: 80 },
+  { id: 'badge-fire', kind: 'badge', name: 'Flame badge', value: '✶', price: 80 },
+  { id: 'badge-crown', kind: 'badge', name: 'Crown badge', value: '♛', price: 300 },
+  { id: 'badge-gem', kind: 'badge', name: 'Gem badge', value: '◆', price: 500 },
   // Limited time: only in the shop in December (two also come free from the advent calendar).
   { id: 'color-holly', kind: 'color', name: 'Holly name', value: '#4ade80', price: 100, season: 12 },
   { id: 'frame-candy', kind: 'frame', name: 'Candy cane frame', value: '#ef4444', price: 150, season: 12 },
   { id: 'effect-lights', kind: 'effect', name: 'Holiday lights banner', value: 'lights', price: 200, season: 12 },
-  { id: 'badge-goop', kind: 'badge', name: '🟢 Goop badge', value: '🟢', price: 0, level: 3 },
+  { id: 'badge-goop', kind: 'badge', name: 'Goop badge', value: '●', price: 0, level: 3 },
 ];
 const byId = Object.fromEntries(ITEMS.map(i => [i.id, i]));
 async function myLevel(uid) { return level(Number((await one('SELECT sum(msgs) AS n FROM user_activity WHERE uid=?', uid))?.n || 0)); }

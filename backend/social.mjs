@@ -19,15 +19,15 @@ setInterval(() => { const now = Date.now(); for (const [k, v] of recent) if (now
 export function spamShield(uid, text) {
   const now = Date.now(), r = recent.get(uid) || { sends: [], until: 0 };
   recent.set(uid, r);
-  if (r.until > now) fail(429, '🛡️ Spam shield: please wait ' + Math.ceil((r.until - now) / 1000) + ' seconds before sending again.');
+  if (r.until > now) fail(429, 'Spam shield: please wait ' + Math.ceil((r.until - now) / 1000) + ' seconds before sending again.');
   r.sends = r.sends.filter(s => now - s.t < 60000);
   const t = String(text || '').trim().toLowerCase();
-  const block = seconds => { r.until = now + seconds * 1000; r.sends = []; fail(429, '🛡️ Spam shield: slow down. You can send again in ' + seconds + ' seconds.'); };
+  const block = seconds => { r.until = now + seconds * 1000; r.sends = []; fail(429, 'Spam shield: slow down. You can send again in ' + seconds + ' seconds.'); };
   if (r.sends.filter(s => now - s.t < 10000).length >= 7) block(30);
   if (t && r.sends.filter(s => s.text === t).length >= 3) block(60);
-  if ((t.match(/@[\w-]+/g) || []).length > 6) fail(400, '🛡️ Spam shield: too many mentions in one message.');
-  if ((t.match(/https?:\/\//g) || []).length > 4) fail(400, '🛡️ Spam shield: too many links in one message.');
-  if (t.length > 40 && /^(.{1,8})\1{6,}$/s.test(t.replace(/\s+/g, ''))) fail(400, '🛡️ Spam shield: that looks like spam.');
+  if ((t.match(/@[\w-]+/g) || []).length > 6) fail(400, 'Spam shield: too many mentions in one message.');
+  if ((t.match(/https?:\/\//g) || []).length > 4) fail(400, 'Spam shield: too many links in one message.');
+  if (t.length > 40 && /^(.{1,8})\1{6,}$/s.test(t.replace(/\s+/g, ''))) fail(400, 'Spam shield: that looks like spam.');
   r.sends.push({ t: now, text: t });
 }
 

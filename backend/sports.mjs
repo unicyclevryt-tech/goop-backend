@@ -10,18 +10,18 @@
 // GOOP_SPORTS_UPSTREAM can point somewhere else (the tests use a local fake).
 
 export const LEAGUES = {
-  nfl: ['NFL', 'football', 'nfl', '🏈'],
-  nba: ['NBA', 'basketball', 'nba', '🏀'],
-  wnba: ['WNBA', 'basketball', 'wnba', '🏀'],
-  mlb: ['MLB', 'baseball', 'mlb', '⚾'],
-  nhl: ['NHL', 'hockey', 'nhl', '🏒'],
-  ncaaf: ['College football', 'football', 'college-football', '🏈'],
-  ncaab: ['College basketball', 'basketball', 'mens-college-basketball', '🏀'],
-  mls: ['MLS', 'soccer', 'usa.1', '⚽'],
-  epl: ['Premier League', 'soccer', 'eng.1', '⚽'],
-  laliga: ['La Liga', 'soccer', 'esp.1', '⚽'],
-  ucl: ['Champions League', 'soccer', 'uefa.champions', '⚽'],
-  f1: ['Formula 1', 'racing', 'f1', '🏎️'],
+  nfl: ['NFL', 'football', 'nfl', ''],
+  nba: ['NBA', 'basketball', 'nba', ''],
+  wnba: ['WNBA', 'basketball', 'wnba', ''],
+  mlb: ['MLB', 'baseball', 'mlb', ''],
+  nhl: ['NHL', 'hockey', 'nhl', ''],
+  ncaaf: ['College football', 'football', 'college-football', ''],
+  ncaab: ['College basketball', 'basketball', 'mens-college-basketball', ''],
+  mls: ['MLS', 'soccer', 'usa.1', ''],
+  epl: ['Premier League', 'soccer', 'eng.1', ''],
+  laliga: ['La Liga', 'soccer', 'esp.1', ''],
+  ucl: ['Champions League', 'soccer', 'uefa.champions', ''],
+  f1: ['Formula 1', 'racing', 'f1', ''],
 };
 const TTL = { scoreboard: Number(process.env.GOOP_SPORTS_SCOREBOARD_TTL) || 30e3, news: 10 * 60e3, standings: 30 * 60e3 };
 const cache = new Map();
