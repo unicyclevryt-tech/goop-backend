@@ -9397,7 +9397,7 @@ window.goopPrograms["home"] = function(root, goopNavigate) {
 let homeController;
 (()=>{'use strict';
 const $=id=>root.querySelector("#"+id) || document.getElementById(id), defaults={engine:'https:\/\/lite.duckduckgo.com/lite/?q=',wisp:'wss://'+(()=>{try{return new URL(window.GOOP_BACKEND_URL).host}catch{return '136-64-187-203.sslip.io'}})()+'/goop-wisp/',customWisp:'',preferProxy:true,gameHost:'',moviesBase:'',musicBase:'',mangaBase:'',bloxBase:'',mangaSource:'mangadex',transport:'libcurl'};
-const sources={ugs:{label:'UGS',owner:'gmshelf',file:'ugs.json'},seraph:{label:'Seraph',owner:'gmshelf',file:'seraph.json'},truffled:{label:'Truffled',owner:'gmshelf',file:'truffled.json'},ckv:{label:'CKV',owner:'gmshelf',file:'ckv.json'},fourgames:{label:'4Games',owner:'electricxmaxx',repo:'mathassignments',file:'math.json'}};
+const sources={ugs:{label:'UGS',owner:'gmshelf',file:'ugs.json'},seraph:{label:'Seraph',owner:'gmshelf',file:'seraph.json'},truffled:{label:'Truffled',owner:'gmshelf',file:'truffled.json'},ckv:{label:'CKV',owner:'gmshelf',file:'ckv.json'},fourgames:{label:'4Games',owner:'electricxmaxx',repo:'mathassignments',file:'math.json'},gnmath:{label:'GN Math',owner:'gn-math',repo:'html',catalogRepo:'assets',file:'zones.json'}};
 const cats=[['games','Games','',''],['movies','Movies','',''],['music','Music','',''],['manga','Manga','',''],['sports','Sports','',''],['school','School','',''],['ai','AI','',''],['chat','Chat','',''],['settings','Settings','',''],['credits','Credits','','']];
 let settings={...defaults,...read('goop-settings',{})};
 // Goop's gateway moved from Render: carry saved settings over to the new Wisp address.
@@ -10048,11 +10048,11 @@ async function getGames(key){
   if(gameCache[key])return gameCache[key];
   const source=sources[key];
   if(!source)throw Error('Unknown game catalog');
-  const repo=source.repo||key;
+  const repo=source.catalogRepo||source.repo||key;
   const catalog=("https:\/\/raw.githubusercontent.com/" + String(source.owner) + "/" + String(repo) + "/main/" + String(source.file));
   const response=await fetch(catalog,{cache:'no-store',signal:AbortSignal.timeout(25000)});
   if(!response.ok)throw Error('Catalog request failed: HTTP '+response.status);
-  const data=await response.json();
+  const data=key==='gnmath'?gnMathGames(await response.text()):await response.json();
   const items=Array.isArray(data)?data:(data?.games||data?.items||[]);
   if(!Array.isArray(items))throw Error('Invalid game catalog');
   // math.json: { title, url, image }; gmshelf: { name, url, img }.
@@ -10061,6 +10061,19 @@ async function getGames(key){
     url:typeof g?.url==='string'?g.url.trim():'',
     img:typeof (g?.img??g?.image??g?.cover)==='string'?String(g.img??g.image??g.cover):''
   })).filter(g=>g.name&&g.url&&!(key==='seraph'&&seraphMissing[g.url]&&!seraphMissing[g.url][g.name]));
+}
+
+// GN Math keeps its list in gn-math/assets (zones.json), the game pages in gn-math/html and the pictures
+// in gn-math/covers. Its list is not always valid JSON, so read each game entry on its own if needed.
+function gnMathGames(text){
+  let list;
+  try{list=JSON.parse(text);}catch{
+    const str=(chunk,field)=>{const m=chunk.match(new RegExp('"'+field+'"\\s*:\\s*("(?:[^"\\\\]|\\\\.)*")'));try{return m?JSON.parse(m[1]):'';}catch{return '';}};
+    list=String(text).split(/\n\s*\{/).slice(1).map(chunk=>({id:Number((chunk.match(/"id"\s*:\s*(-?\d+)/)||[])[1]),name:str(chunk,'name'),cover:str(chunk,'cover'),url:str(chunk,'url')}));
+  }
+  if(!Array.isArray(list))return [];
+  return list.filter(g=>g&&Number(g.id)>=0&&typeof g.url==='string'&&g.url.startsWith('{HTML_URL}/')&&typeof g.name==='string')
+    .map(g=>({name:g.name,url:g.url.slice('{HTML_URL}'.length),img:typeof g.cover==='string'?g.cover.replace('{COVER_URL}','https://cdn.jsdelivr.net/gh/gn-math/covers@main'):''}));
 }
 
 // Catalogs store paths relative to a repository; the leading slash in their JSON
@@ -10077,6 +10090,7 @@ function repositoryLink(value) {
   const [,owner,repo,file] = parts;
   if (owner === 'gmshelf' && ['ugs','seraph','truffled','ckv'].includes(repo)) return {key:repo,owner,repo,file};
   if (['electricxmaxx','learningapi'].includes(owner) && repo === 'mathassignments') return {key:'fourgames',owner,repo,file};
+  if (owner === 'gn-math' && repo === 'html') return {key:'gnmath',owner,repo,file};
   return null;
 }
 
@@ -10096,7 +10110,7 @@ function gameFile(key, path) {
   });
   const file = segments.join('/');
   const root = 'https://cdn.jsdelivr.net/gh/'+owner+'/'+repo+'@main/';
-  const custom = key === 'fourgames' ? null : validBase(settings.gameHost);
+  const custom = key === 'fourgames' || key === 'gnmath' ? null : validBase(settings.gameHost);
   const customRoot = custom && custom.replace(/\/?$/,'/');
   const cdn = root + file;
   const raw = 'https://raw.githubusercontent.com/'+owner+'/'+repo+'/main/'+file;
@@ -10353,7 +10367,7 @@ async function showGames(q=''){
     if(gameSort==='az')matches=[...matches].sort((a,b)=>a.name.localeCompare(b.name));
     else if(gameSort==='za')matches=[...matches].sort((a,b)=>b.name.localeCompare(a.name));
     else if(gameSort==='favs'||gameSort==='recent'){const pool=gameSort==='favs'?favorites:recent;const rank=g=>{const i=pool.findIndex(f=>f.source===sourceKey&&f.name===g.name);return i<0?1e9:i};matches=[...matches].sort((a,b)=>rank(a)-rank(b));}
-    const limit=sourceKey==='fourgames'?350:140;
+    const limit=sourceKey==='gnmath'?900:sourceKey==='fourgames'?350:140;
     const shown=matches.slice(0,limit);
     n.replaceChildren();
     if(!shown.length){notice(gameFavOnly&&!term?'No favorites in this catalog yet. Open a game and press Favorite.':'No games match your search.');return}
@@ -12334,7 +12348,7 @@ function openGameRequest(){
   }),note);name.focus();
 }
 async function findGame(g){
-  const keys=g.source?[g.source]:['ugs','seraph','truffled','ckv','fourgames','offline'],want=g.name.toLowerCase();
+  const keys=g.source?[g.source]:['ugs','seraph','truffled','ckv','fourgames','gnmath','offline'],want=g.name.toLowerCase();
   for(const k of keys){try{const list=k==='offline'?standaloneGames:await catalog(k);const hit=list.find(x=>x.name.toLowerCase()===want);if(hit)return {source:k,name:hit.name};}catch{}}
   return null;
 }

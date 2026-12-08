@@ -2,7 +2,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { one, all, run } from './chat-store.mjs';
 import { clean, fail, rate } from './chat-policy.mjs';
 
-const sources = new Set(['offline','ugs','seraph','truffled','ckv','fourgames','multiplayer']);
+const sources = new Set(['offline','ugs','seraph','truffled','ckv','fourgames','gnmath','multiplayer']);
 function text(value,limit) {
   if(typeof value!=='string'||!value.trim()||value.length>limit||/[\x00-\x1f\x7f]/.test(value)) fail(400,'Invalid player item.');
   return value.trim();

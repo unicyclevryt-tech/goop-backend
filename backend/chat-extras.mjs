@@ -11,7 +11,7 @@ const DAY = 86400000;
 const today = () => Math.floor(Date.now() / DAY);
 const BANNERS = ['none', 'aurora', 'sunset', 'ocean', 'space', 'forest'];
 const EMOJI = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2})[\u{FE0F}\u{200D}\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}]{0,8}$/u;
-const SOURCES = new Set(['offline', 'ugs', 'seraph', 'truffled', 'ckv', 'fourgames', 'multiplayer']);
+const SOURCES = new Set(['offline', 'ugs', 'seraph', 'truffled', 'ckv', 'fourgames', 'gnmath', 'multiplayer']);
 const str = (v, n) => typeof v === 'string' && v.length && v.length <= n ? v : fail(400, 'Invalid input.');
 const level = xp => Math.floor(Math.sqrt(xp / 5)) + 1;
 

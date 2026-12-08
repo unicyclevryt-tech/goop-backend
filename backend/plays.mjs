@@ -20,7 +20,7 @@ import { fail, rate, clean } from './chat-policy.mjs';
 import { recordWeekly, weekly, payChampions, gotwBoard } from './economy.mjs';
 import { reviews, review } from './reviews.mjs';
 
-const SOURCES = new Set(['offline', 'ugs', 'seraph', 'truffled', 'ckv', 'fourgames', 'multiplayer']);
+const SOURCES = new Set(['offline', 'ugs', 'seraph', 'truffled', 'ckv', 'fourgames', 'gnmath', 'multiplayer']);
 const DAY = 86400000;
 const WINDOW_DAYS = 7;     // what "trending" covers
 const KEEP_DAYS = 30;      // older counters are deleted

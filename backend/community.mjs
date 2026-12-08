@@ -14,7 +14,7 @@ async function setting(key, fallback) {
 }
 // The play-count table is created by plays.mjs on the first play, so it may not exist yet.
 const safeAll = async (...a) => { try { return await all(...a); } catch { return []; } };
-const SOURCES = new Set(['offline', 'ugs', 'seraph', 'truffled', 'ckv', 'fourgames', 'multiplayer']);
+const SOURCES = new Set(['offline', 'ugs', 'seraph', 'truffled', 'ckv', 'fourgames', 'gnmath', 'multiplayer']);
 
 // ---------- Events ----------
 export async function upcomingEvents(uid = null, limit = 10) {
