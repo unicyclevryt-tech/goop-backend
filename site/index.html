@@ -11370,7 +11370,7 @@ for(const k of fields)$(k).addEventListener('change',updateSettings);
 $('exportSettings').onclick=()=>{let blob=new Blob([JSON.stringify({settings,bookmarks},null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='goop-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 $('clearData').onclick=()=>{if(!confirm('Reset all Goop settings and bookmarks?'))return;settings={...defaults};bookmarks=[];gameCache={};save();syncSettings();renderBookmarks();toast('Goop data reset')};
 
-const standaloneGames=[{"name": "2048"}, {"name": "Snake"}, {"name": "Tic Tac Toe"}, {"name": "Goop Flap"}, {"name": "Minesweeper"}, {"name": "Goop Word"}, {"name": "Sudoku"}, {"name": "Play a friend"}, {"name": "Online chess"}, {"name": "Online checkers"}, {"name": "Battleship"}, {"name": "Goop Cards"}, {"name": "Trivia night"}, {"name": "Typing race"}, {"name": "Mancala"}, {"name": "Dots and Boxes"}, {"name": "Draw and guess"}, {"name": "Mafia"}];
+const standaloneGames=[{"name": "2048"}, {"name": "Snake"}, {"name": "Tic Tac Toe"}, {"name": "Goop Flap"}, {"name": "Minesweeper"}, {"name": "Goop Word"}, {"name": "Sudoku"}, {"name": "Play a friend"}, {"name": "Online chess"}, {"name": "Online checkers"}, {"name": "Battleship"}, {"name": "Goop Cards"}, {"name": "Trivia night"}, {"name": "Typing race"}, {"name": "Mancala"}, {"name": "Dots and Boxes"}, {"name": "Draw and guess"}, {"name": "Mafia"}, {"name": "Snow Rider 3D"}];
 sources.offline={label:'Built-in games',owner:'',file:''};
 const originalShowGames=showGames;
 showGames=async function(q=''){
@@ -11385,7 +11385,7 @@ showGames=async function(q=''){
  if(!n.childElementCount)notice('No matching built-in games.');
 };
 
-const builtin={'2048':'game-2048',Snake:'game-snake','Tic Tac Toe':'game-tic-tac-toe','Goop Flap':'game-flap',Minesweeper:'game-mines','Goop Word':'game-word',Sudoku:'game-sudoku','Play a friend':'game-duel','Online chess':'game-duel','Online checkers':'game-duel',Battleship:'game-duel','Goop Cards':'game-duel','Trivia night':'game-duel','Typing race':'game-duel','Mancala':'game-duel','Dots and Boxes':'game-duel','Draw and guess':'game-duel','Mafia':'game-duel'};
+const builtin={'2048':'game-2048',Snake:'game-snake','Tic Tac Toe':'game-tic-tac-toe','Goop Flap':'game-flap',Minesweeper:'game-mines','Goop Word':'game-word',Sudoku:'game-sudoku','Play a friend':'game-duel','Online chess':'game-duel','Online checkers':'game-duel',Battleship:'game-duel','Goop Cards':'game-duel','Trivia night':'game-duel','Typing race':'game-duel','Mancala':'game-duel','Dots and Boxes':'game-duel','Draw and guess':'game-duel','Mafia':'game-duel','Snow Rider 3D':'game-snowrider'};
 const openBuiltin=name=>{window.goopDuelPick=window.goopDuelTiles?.[name]||'';goopNavigate(builtin[name]);if(window.goopDuelPick)window.dispatchEvent(new Event('goop-duel-pick'));};
 const multiplayer=[{name:'skribbl.io',url:'https://skribbl.io/'},{name:'Gartic Phone',url:'https://garticphone.com/'}];
 sources.multiplayer={label:'Multiplayer'};
@@ -14732,7 +14732,7 @@ root.querySelector('[data-game-reset]').onclick=reset;
 
 /* ===== More built-in games: Goop Flap, Minesweeper, Goop Word, Sudoku ===== */
 (function(){
-const EXTRA={'game-flap':'Goop Flap','game-mines':'Minesweeper','game-word':'Goop Word','game-sudoku':'Sudoku'};
+const EXTRA={'game-flap':'Goop Flap','game-mines':'Minesweeper','game-word':'Goop Word','game-sudoku':'Sudoku','game-snowrider':'Snow Rider 3D'};
 window.goopBuiltinGames=Object.assign({'game-2048':'2048','game-snake':'Snake','game-tic-tac-toe':'Tic Tac Toe'},EXTRA);
 // Each game gets a screen (template), the same base look as 2048, and its own small stylesheet.
 const baseCss=(document.querySelector('style[data-screen="game-2048"]')||{}).textContent||'';
@@ -14745,6 +14745,7 @@ const extraCss='.gg{display:grid;justify-items:center;gap:10px}.gg canvas{max-wi
  +'.sudoku{display:grid;grid-template-columns:repeat(9,38px);border:2px solid #9ae6b4;width:max-content}.sudoku button{width:38px;height:38px;padding:0;border-radius:0;border:1px solid #2f5a3a;font-size:19px;background:#0d1f13}'
  +'.sudoku button.given{font-weight:800;color:#e6ffe9}.sudoku button.user{color:#86efac}.sudoku button.sel{background:#245234}.sudoku button.same{background:#173a24}.sudoku button.bad{color:#fca5a5}'
  +'.sudoku button:nth-child(3n){border-right:2px solid #9ae6b4}.sudoku button:nth-child(9n){border-right:1px solid #2f5a3a}.sudoku .rowEnd{border-bottom:2px solid #9ae6b4}'
+ +'.snowWrap iframe{width:min(960px,100%);aspect-ratio:8/5;border:0;border-radius:12px;background:#231F20}'
  +'@media (max-width:420px){.sudoku{grid-template-columns:repeat(9,34px)}.sudoku button{width:34px;height:34px}.wordGrid{grid-template-columns:repeat(5,46px)}.wordGrid div{height:46px}}';
 for(const screen of Object.keys(EXTRA)){
   if(!document.querySelector('template[data-screen="'+screen+'"]')){const t=document.createElement('template');t.dataset.screen=screen;document.body.append(t);}
@@ -14754,6 +14755,25 @@ const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.te
 const button=(label,fn)=>{const b=el('button',label);b.type='button';b.onclick=fn;return b;};
 const keyOk=(root,e)=>!root.hidden&&!document.body.classList.contains('webFocused')&&!e.target.closest('input,textarea,dialog');
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+
+// ---------- Snow Rider 3D (focus-solutions/snow-rider): a Unity game loaded from jsDelivr ----------
+// Goop starts the game itself, without the repository's own page (that page sends players to another site).
+// The files come from one fixed version of the repository, so Goop's offline mode can keep them after the first play.
+window.GOOP_SNOW_RIDER_ROOT='https://cdn.jsdelivr.net/gh/focus-solutions/snow-rider@d330d523211b4f3c454fc04a42aabca022ef5aad/';
+window.goopPrograms['game-snowrider']=function(root,signal){
+  const box=el('div',null,'gg snowWrap');
+  const info=el('p','Arrow keys or A and D to steer. The first time it downloads about 14 MB, then it also works offline.');
+  const frame=document.createElement('iframe');frame.title='Snow Rider 3D game';frame.allow='fullscreen; autoplay';frame.setAttribute('allowfullscreen','');
+  const launch=()=>{frame.srcdoc='<!doctype html><html><head><meta charset="utf-8"><base href="'+window.GOOP_SNOW_RIDER_ROOT+'">'
+    +'<style>html,body{margin:0;height:100%;background:#231F20;overflow:hidden}#gameContainer{width:100%;height:100%}</style>'
+    +'<script src="Build/UnityLoader.js"><\/script></head><body><div id="gameContainer"></div>'
+    +'<script>var gameInstance=UnityLoader.instantiate("gameContainer","Build/SnowRider3D-gd-1.json");<\/script></body></html>';};
+  const row=el('div',null,'row');
+  row.append(button('Fullscreen',()=>frame.requestFullscreen?.().catch(()=>{})),button('Restart',()=>{frame.removeAttribute('srcdoc');launch();}));
+  box.append(el('h2','Snow Rider 3D'),info,frame,row);root.append(box);
+  launch();setTimeout(()=>frame.focus(),300);
+  signal.addEventListener('abort',()=>{frame.removeAttribute('srcdoc');frame.remove();});
+};
 
 // ---------- Goop Flap: tap or press Space to fly between the pipes ----------
 window.goopPrograms['game-flap']=function(root,signal){
