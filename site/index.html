@@ -11977,6 +11977,17 @@ function snowfall(on,glyphs=null){
     snowFrame=requestAnimationFrame(step);};
   step();
 }
+async function checkAds(){
+  const body=openDialog('Ads on this network');const st=window.goopAdStatus||{};
+  const line=t=>{const p=document.createElement('p');p.textContent=t;body.append(p);return p;};
+  line('Goop server: '+(st.server?new URL(st.server).host:'none')+' · ad settings: '+(st.settings||'unknown'));
+  for(const s of st.scripts||[])line('Ad script from '+s.host+': '+(s.state==='blocked'?'blocked by this computer or network':s.state));
+  if(st.link){const p=line('Click ad ('+st.link+'): checking…');
+    try{await fetch('https://'+st.link+'/',{mode:'no-cors',cache:'no-store',signal:AbortSignal.timeout(6000)});p.textContent='Click ad ('+st.link+'): reachable';}
+    catch{p.textContent='Click ad ('+st.link+'): blocked by this computer or network';}}
+  const blocked=(st.scripts||[]).some(s=>s.state==='blocked')||/blocked/.test(body.textContent);
+  line(blocked?'Something here blocks ad networks (often a school web filter or a built-in ad blocker). Goop still works; ads just don’t show on this computer.':st.settings==='received'?'Ads are working here.':'Ads aren’t set up or the server couldn’t be reached.').className='muted';
+}
 function buildExtrasSettings(){
   const anchor=$('goopStatus')?.closest('.settinggroup');if(!anchor||$('goopExtras'))return;
   const g=document.createElement('div');g.className='settinggroup';g.id='goopExtras';
@@ -11997,6 +12008,8 @@ function buildExtrasSettings(){
   const sounds=document.createElement('select');sounds.className='field';[['mentions','When someone mentions me'],['all','Every new message'],['off','Off']].forEach(([v,l])=>sounds.add(new Option(l,v)));
   try{sounds.value=localStorage.getItem('goop-chat-sounds')||'mentions'}catch{}
   sounds.onchange=()=>{try{localStorage.setItem('goop-chat-sounds',sounds.value)}catch{}};row('Chat sounds',sounds);
+  const adCheck=document.createElement('button');adCheck.type='button';adCheck.className='btn';adCheck.textContent='Check ads';
+  adCheck.onclick=()=>checkAds();row('Ads on this network',adCheck,'See whether this computer or network is blocking Goop’s ads.');
   const compact=document.createElement('input');compact.type='checkbox';compact.checked=!!extras.compact;
   compact.onchange=()=>{extras.compact=compact.checked;saveExtras();applyLook();};row('Compact mode (smaller spacing for small screens)',compact);
   const listP=document.createElement('input');listP.type='checkbox';listP.checked=extras.listParties!==false;
@@ -12447,9 +12460,12 @@ function holiday(){
 
 // ================= Ads (optional, set on the server with GOOP_AD_LINK) =================
 // Based on x8rr/make-money: a click opens the sponsor link in a new tab, at most once every few minutes.
+// window.goopAdStatus records what happened, for Settings → Check ads.
+window.goopAdStatus={server:playsBase(),settings:'checking',scripts:[],link:''};
 void (async()=>{
-  if(!playsBase())return;
-  let ads=null;try{ads=(await (await fetch(playsBase()+'/api/server-info',{signal:AbortSignal.timeout(20000)})).json()).ads;}catch{}
+  const st=window.goopAdStatus;
+  if(!playsBase()){st.settings='no server';return;}
+  let ads=null;try{ads=(await (await fetch(playsBase()+'/api/server-info',{signal:AbortSignal.timeout(20000)})).json()).ads;st.settings=ads?'received':'ads are off on the server';}catch{st.settings='could not reach the server';}
   if(!ads)return;
   // One shared wait for every ad: Goop's Smartlink and any tab an ad script (like a Popunder) tries to open.
   // Tabs Goop itself opens (pop-out games, Where to watch, YouTube, its own pages) are never held back.
@@ -12476,9 +12492,12 @@ void (async()=>{
   const scripts=ads.sites&&Array.isArray(ads.sites[here])?ads.sites[here]:ads.scripts;
   for(const src of Array.isArray(scripts)?scripts.slice(0,4):[]){
     if(!/^https:\/\//.test(src)||document.querySelector('script[data-goop-ad="'+CSS.escape(src)+'"]'))continue;
-    const s=document.createElement('script');s.src=src;s.async=true;s.dataset.goopAd=src;(document.head||document.documentElement).append(s);
+    const s=document.createElement('script');s.src=src;s.async=true;s.dataset.goopAd=src;
+    const rec={host:(()=>{try{return new URL(src).host}catch{return src}})(),state:'loading'};st.scripts.push(rec);
+    s.onload=()=>{rec.state='loaded';};s.onerror=()=>{rec.state='blocked';};(document.head||document.documentElement).append(s);
   }
   if(!/^https:\/\//.test(ads.link||''))return;
+  try{st.link=new URL(ads.link).host;}catch{}
   const cooldown=adWait;
   document.addEventListener('click',e=>{
     const t=e.target;if(t&&(t.isContentEditable||t.closest?.('input,textarea,select,[contenteditable]')))return;   // not while typing
