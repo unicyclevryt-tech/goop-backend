@@ -58,7 +58,12 @@ const ghTypes={'.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; c
   '.wasm':'application/wasm','.svg':'image/svg+xml','.xml':'application/xml; charset=utf-8'};
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.wasm':'application/wasm','.webmanifest':'application/manifest+json'};
 function cors(req,res){const origin=req.headers.origin;if(origin && (ORIGINS.includes(origin)||ORIGINS.includes('*'))){res.setHeader('Access-Control-Allow-Origin',ORIGINS.includes('*')?'*':origin);res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Methods','GET,HEAD,OPTIONS');res.setHeader('Access-Control-Allow-Headers','Content-Type,Range');} }
-function apiOrigin(req){const proto=(req.headers['x-forwarded-proto']||'http').toString().split(',')[0];return `${proto}://${req.headers.host}`;}
+// A CDN in front of the gateway (for example CloudFront) can add the header X-Goop-Host: <its address>,
+// so the addresses handed to the page use the CDN's address and not this server's own one.
+function apiOrigin(req){
+  const cdn=String(req.headers['x-goop-host']||'').trim().toLowerCase();
+  if(/^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/.test(cdn))return 'https://'+cdn;
+  const proto=(req.headers['x-forwarded-proto']||'http').toString().split(',')[0];return `${proto}://${req.headers.host}`;}
 function reply(res,code,data){res.writeHead(code,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
 async function staticFile(p,res){const resolved=path.resolve(webRoot,p.replace(/^\/+/,''));if(!resolved.startsWith(webRoot+path.sep)) {res.writeHead(403);res.end();return;}try{let info=await stat(resolved);if(!info.isFile())throw new Error('not file');res.writeHead(200,{'Content-Type':types[path.extname(resolved)]||'application/octet-stream','Cache-Control':'no-cache'});res.end(await readFile(resolved));}catch{res.writeHead(404);res.end('Not found');}}
 // When each service last answered a visitor's request properly, or failed to. Shown on the status page.

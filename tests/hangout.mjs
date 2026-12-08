@@ -67,4 +67,8 @@ await call('suggestion',mod,{id:r.suggestions[0].id,status:'done'});ok((await ca
 r=await call('backup-links',mod,{links:[{name:'Backup 1',url:'https://example.org/goop'}]});
 if(r.status===403)ok(true,'backup links need the manage rank');else{ok(r.links?.[0]?.url==='https://example.org/goop','backup links saved');ok((await call('public-info')).backupLinks?.[0]?.name==='Backup 1','backup links public');}
 ok((await call('backup-links',bob,{links:[]})).status===403,'members cannot change backup links');
+// A CDN in front (CloudFront) passes X-Goop-Host so Goop hands out the CDN's address.
+{const cfg=async h=>(await (await fetch(G+'/goop-backend-config.json',{headers:h})).json()).moviesBase;
+ok(await cfg({'X-Goop-Host':'d123.cloudfront.net'})==='https://d123.cloudfront.net/movies/','CDN address used for media');
+ok(!(await cfg({'X-Goop-Host':'bad/../host'})).includes('bad'),'bad CDN header ignored');}
 console.log(fails?fails+' failed':'all passed');process.exit(fails?1:0);
