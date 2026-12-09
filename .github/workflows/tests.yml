@@ -36,11 +36,11 @@ jobs:
           GOOP_YOUTUBE_UPSTREAM: http://127.0.0.1:4599
         run: |
           port=4555
-          for t in features extras ftest gtest htest duel economy social media sports sportsfun hangout; do
-            env $( [ "$t" = sportsfun ] && echo GOOP_SPORTS_SCOREBOARD_TTL=1 ) $( [ "$t" = hangout ] && echo GOOP_TEMP_ROOM_SWEEP=500 GOOP_TEMP_ROOM_IDLE=1 ) PORT=$port CHAT_DB_FILE=$RUNNER_TEMP/$t.db node backend/server.mjs > $RUNNER_TEMP/$t.log 2>&1 &
+          for t in features extras ftest gtest htest duel economy social media sports sportsfun hangout more; do
+            env $( [ "$t" = sportsfun ] && echo GOOP_SPORTS_SCOREBOARD_TTL=1 ) $( [ "$t" = hangout ] && echo GOOP_TEMP_ROOM_SWEEP=500 GOOP_TEMP_ROOM_IDLE=1 ) $( [ "$t" = more ] && echo GOOP_SCHEDULE_SWEEP=500 GOOP_SCHEDULE_MIN=1000 ) PORT=$port CHAT_DB_FILE=$RUNNER_TEMP/$t.db node backend/server.mjs > $RUNNER_TEMP/$t.log 2>&1 &
             port=$((port+1))
           done
-          for p in 4555 4556 4557 4558 4559 4560 4561 4562 4563 4564 4565 4566; do
+          for p in 4555 4556 4557 4558 4559 4560 4561 4562 4563 4564 4565 4566 4567; do
             for i in $(seq 30); do curl -sf localhost:$p/api/public-status >/dev/null && break; sleep 1; done
           done
       - name: Chat, ratings, parties and status
@@ -67,6 +67,8 @@ jobs:
         run: GOOP_TEST_URL=http://localhost:4565 node tests/sportsfun.mjs
       - name: Community extras (question of the day, gifts, voice rooms, advent, mod notes)
         run: GOOP_TEST_URL=http://localhost:4566 node tests/hangout.mjs
+      - name: Tournaments, wheel, trades, radio, movie nights, scheduled messages, analytics
+        run: GOOP_TEST_URL=http://localhost:4567 node tests/more.mjs
       - name: Gateway logs
         if: failure()
         run: tail -n 30 $RUNNER_TEMP/*.log

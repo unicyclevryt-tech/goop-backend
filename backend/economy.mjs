@@ -73,6 +73,14 @@ export const ITEMS = [
   { id: 'frame-candy', kind: 'frame', name: 'Candy cane frame', value: '#ef4444', price: 150, season: 12 },
   { id: 'effect-lights', kind: 'effect', name: 'Holiday lights banner', value: 'lights', price: 200, season: 12 },
   { id: 'badge-goop', kind: 'badge', name: 'Goop badge', value: '●', price: 0, level: 3 },
+  // Profile themes: a background for your profile card.
+  { id: 'theme-forest', kind: 'theme', name: 'Forest profile', value: 'linear-gradient(160deg,#14532d,#052e16)', price: 150 },
+  { id: 'theme-ocean', kind: 'theme', name: 'Deep sea profile', value: 'linear-gradient(160deg,#0c4a6e,#082f49)', price: 150 },
+  { id: 'theme-candy', kind: 'theme', name: 'Candy profile', value: 'linear-gradient(135deg,#9d174d,#4338ca)', price: 150 },
+  { id: 'theme-sunset', kind: 'theme', name: 'Sunset profile', value: 'linear-gradient(135deg,#c2410c,#9d174d)', price: 200 },
+  { id: 'theme-aurora', kind: 'theme', name: 'Aurora profile', value: 'linear-gradient(135deg,#0f766e,#4338ca)', price: 200 },
+  { id: 'theme-space', kind: 'theme', name: 'Space profile', value: 'radial-gradient(circle at 30% 20%,#4c1d95,#0b0b1e 70%)', price: 300 },
+  { id: 'theme-gold', kind: 'theme', name: 'Golden profile', value: 'linear-gradient(135deg,#713f12,#a16207)', price: 0, level: 25 },
 ];
 const byId = Object.fromEntries(ITEMS.map(i => [i.id, i]));
 async function myLevel(uid) { return level(Number((await one('SELECT sum(msgs) AS n FROM user_activity WHERE uid=?', uid))?.n || 0)); }
@@ -86,6 +94,8 @@ export async function cosmeticsFor(uids) {
   const rows = await all(`SELECT uid,color,frame,effect,badge FROM cosmetics WHERE uid IN (${uids.map(() => '?').join(',')})`, ...uids);
   const out = {};
   for (const r of rows) out[r.uid] = { color: byId[r.color]?.value || null, frame: byId[r.frame]?.value || null, effect: byId[r.effect]?.value || null, badge: byId[r.badge]?.value || null };
+  for (const r of await all(`SELECT uid,item FROM profile_themes WHERE item IS NOT NULL AND uid IN (${uids.map(() => '?').join(',')})`, ...uids))
+    if (byId[r.item]) out[r.uid] = { ...(out[r.uid] || { color: null, frame: null, effect: null, badge: null }), theme: byId[r.item].value };
   return out;
 }
 
@@ -141,7 +151,7 @@ export async function economyGet(action, u) {
     const w = await one('SELECT coins FROM wallets WHERE uid=?', u.id);
     const lv = await myLevel(u.id);
     const owned = new Set((await all('SELECT item FROM owned_items WHERE uid=?', u.id)).map(r => r.item));
-    const on = await one('SELECT color,frame,effect,badge FROM cosmetics WHERE uid=?', u.id) || {};
+    const on = { ...(await one('SELECT color,frame,effect,badge FROM cosmetics WHERE uid=?', u.id) || {}), theme: (await one('SELECT item FROM profile_themes WHERE uid=?', u.id))?.item || null };
     const earnedToday = Object.fromEntries((await all('SELECT kind,n FROM earn_log WHERE uid=? AND day=?', u.id, today())).map(r => [r.kind, Number(r.n)]));
     return { coins: Number(w?.coins || 0), level: lv, earnedToday, caps: EARN, streak: await streakOf(u.id),
       items: ITEMS.filter(i => !i.season || new Date().getUTCMonth() + 1 === i.season || owned.has(i.id)).map(i => ({ ...i, limited: !!i.season, owned: i.level ? lv >= i.level : owned.has(i.id), equipped: on[i.kind] === i.id })) };
@@ -170,7 +180,8 @@ export async function economyPost(action, u, d) {
     return { owned: true };
   }
   if (action === 'equip') {
-    const kinds = ['color', 'frame', 'effect', 'badge'];
+    const kinds = ['color', 'frame', 'effect', 'badge', 'theme'];
+    if (d.item === null && d.kind === 'theme') { await run('INSERT INTO profile_themes(uid,item) VALUES(?,NULL) ON CONFLICT(uid) DO UPDATE SET item=NULL', u.id); return { equipped: null }; }
     if (d.item === null && kinds.includes(d.kind)) {
       await run(`INSERT INTO cosmetics(uid,${d.kind}) VALUES(?,NULL) ON CONFLICT(uid) DO UPDATE SET ${d.kind}=NULL`, u.id);
       return { equipped: null };
@@ -178,6 +189,7 @@ export async function economyPost(action, u, d) {
     const item = byId[d.item];
     if (!item) fail(404, 'That item is not in the shop.');
     if (!await owns(u.id, item)) fail(403, item.level ? 'Reach level ' + item.level + ' to use this.' : 'Buy it first.');
+    if (item.kind === 'theme') { await run('INSERT INTO profile_themes(uid,item) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET item=excluded.item', u.id, item.id); return { equipped: item.id }; }
     await run(`INSERT INTO cosmetics(uid,${item.kind}) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET ${item.kind}=excluded.${item.kind}`, u.id, item.id);
     return { equipped: item.id };
   }

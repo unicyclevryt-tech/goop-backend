@@ -5,6 +5,7 @@ import { hangoutGet, hangoutPost, hangoutPublic, autoMute, tipsFor } from './han
 import { socialGet, socialPost, banAppeal } from './social.mjs';
 import { adEarnings } from './ads.mjs';
 import { sportsFun } from './sports-fun.mjs';
+import { moreGet, morePost, countActivity } from './more.mjs';
 import { touch, beforeSend, afterSend, pollEnds, savePollEnd, pollOpen, roomExtras, profileExtras, extrasGet, extrasPost, publicInfo, publicProfile, publicImage } from './chat-extras.mjs';
 import { invitation, playerRoute } from './player.mjs';
 import {randomBytes, randomUUID} from 'node:crypto';
@@ -102,6 +103,7 @@ async function auth(action,d,ip){
       if(await accountByName(name))fail(409,'Choose another username.');
       await run('INSERT INTO users(id,handle,label,email,salt,hash,recovery) VALUES(?,?,?,?,?,?,?)',id,name,name,email||null,salt,pass,digest(recovery));
       await run('INSERT OR IGNORE INTO profiles(uid,joined) VALUES(?,?)',id,Date.now());
+      await countActivity('join');
       return {token:await issue(id),user:publicUser(await getUser(id)),recovery};
     });
   }
@@ -250,11 +252,28 @@ async function messages(room,u,d){
   if(replyTo)await run('INSERT INTO msg_replies(message_id,reply_to) VALUES(?,?)',id,replyTo.id);
   if(poll){await run('INSERT INTO polls(message_id,options) VALUES(?,?)',id,JSON.stringify(poll.options));await savePollEnd(id,poll.ends);}
   await afterSend(u,room);
+  await countActivity('msg');
   if(card)await run('INSERT INTO game_invites(message_id,invite) VALUES(?,?)',id,JSON.stringify(card));
   if(channel?.kind==='text')await queueDiscordMessage(room,id);
   await trimMessages(room);
   return {id};
 }
+// ---------- Scheduled messages: written now, sent later by the server (even if the writer has closed Goop) ----------
+async function scheduledList(u){
+  const rows=await all(`SELECT s.id,s.room,s.text,s.at,r.name AS channel,p.label AS peer FROM scheduled_msgs s LEFT JOIN rooms r ON r.id=s.room
+    LEFT JOIN dms d ON d.id=s.room LEFT JOIN users p ON p.id=CASE WHEN d.a=s.uid THEN d.b ELSE d.a END WHERE s.uid=? ORDER BY s.at`,u.id);
+  return {scheduled:rows.map(r=>({id:r.id,room:r.room,text:r.text,at:Number(r.at),where:r.channel?'#'+r.channel:r.peer?'DM with '+r.peer:'a conversation'}))};
+}
+async function sendScheduled(){
+  const due=await all('SELECT * FROM scheduled_msgs WHERE at<=? ORDER BY at LIMIT 20',Date.now());
+  for(const s of due){
+    await run('DELETE FROM scheduled_msgs WHERE id=?',s.id);
+    const cur=await one('SELECT * FROM users WHERE id=?',s.uid);if(!cur||await isBanned(cur.id))continue;
+    try{await messages(s.room,{...cur,admin:false,staff:0},{text:s.text,nonce:'scheduled-'+s.id});}
+    catch(e){await run('INSERT INTO reminders(id,uid,text,at) VALUES(?,?,?,?)',randomUUID().slice(0,12),s.uid,('Your scheduled message was not sent: '+(e.status?e.message:'something went wrong')).slice(0,200),Date.now());}
+  }
+}
+setInterval(()=>{withStore(true,sendScheduled).catch(e=>console.error('Scheduled messages:',e.message));},Number(process.env.GOOP_SCHEDULE_SWEEP)||20000).unref();
 async function setChannelLock(room,u,locked){
   if(typeof locked!=='boolean')fail(400,'Choose a channel lock setting.');
   const channel=await one(`SELECT r.kind,l.owner FROM rooms r LEFT JOIN channel_locks l ON l.room=r.id
@@ -450,6 +469,8 @@ async function route(action,method,u,d,key) {
     const money=await economyGet(action,u);if(money!==undefined)return money;
     const social=await socialGet(action,u);if(social!==undefined)return social;
     const hang=await hangoutGet(action,u);if(hang!==undefined)return hang;
+    if(action==='scheduled')return scheduledList(u);
+    const extraMore=await moreGet(action,u);if(extraMore!==undefined)return extraMore;
     fail(404,'Chat endpoint not found.');
   }
   if(action==='logout'){await run('DELETE FROM sessions WHERE hash=?',key);disconnect(uid,key);endAccountVisits(uid,key);return {};}
@@ -459,6 +480,18 @@ async function route(action,method,u,d,key) {
   { const money=await economyPost(action,u,d);if(money!==undefined)return money; }
   { const social=await socialPost(action,u,d,logMod);if(social!==undefined)return social; }
   { const hang=await hangoutPost(action,u,d);if(hang!==undefined)return hang; }
+  { const extraMore=await morePost(action,u,d);if(extraMore!==undefined)return extraMore; }
+  if(action==='schedule-message'){
+    rate('schedule:'+uid,20,3600000);canSpeak(u);
+    const room=validString(d.room,80);await thread(room,u);
+    const text=clean(d.text,'message',1200),at=Number(d.at);
+    if(!Number.isFinite(at)||at<Date.now()+(Number(process.env.GOOP_SCHEDULE_MIN)||30000)||at>Date.now()+30*86400000)fail(400,'Pick a time from 1 minute to 30 days from now.');
+    if(Number((await one('SELECT count(*) AS n FROM scheduled_msgs WHERE uid=?',uid)).n)>=20)fail(409,'You have 20 scheduled messages already.');
+    const id=randomUUID().replace(/-/g,'').slice(0,12);
+    await run('INSERT INTO scheduled_msgs(id,uid,room,text,at,created) VALUES(?,?,?,?,?,?)',id,uid,room,text,Math.round(at),Date.now());
+    return {id,at:Math.round(at)};
+  }
+  if(action==='schedule-cancel'){await run('DELETE FROM scheduled_msgs WHERE id=? AND uid=?',validString(d.id,20),uid);return {};}
   if(action==='goop-command'){rate('goop-command:'+uid,30);return {answer:await goopCommand(typeof d.args==='string'?d.args.slice(0,100):'')};}
   if(action==='rooms'){
     requirePerm(u,'manage');canSpeak(u);const name=clean(d.name,'channel name',32);
@@ -663,7 +696,7 @@ export async function chat(req,res,pathname,origins){
       return reply(200,await sportsFun(action.slice(7),req.method,u,d||{}));
     }
     // Messages can carry a picture, so they may be larger.
-    const data=req.method==='POST'?await body(req,action.startsWith('messages/')?600000:26000):null;
+    const data=req.method==='POST'?await body(req,action.startsWith('messages/')||action==='save-backup'?600000:26000):null;
     const write=req.method==='POST' && !action.startsWith('voice/');
     const result=await withStore(write,async()=>{
       const current=await one('SELECT u.* FROM sessions s JOIN users u ON u.id=s.uid WHERE s.hash=? AND s.expires>?',key,Date.now());

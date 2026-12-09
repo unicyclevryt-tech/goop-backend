@@ -16,6 +16,7 @@
 // The browser sends hits as text/plain so it can use sendBeacon without a CORS preflight.
 // Only counters are stored: game, day, count. No account or visitor details.
 import { withStore, one, all, run } from './chat-store.mjs';
+import { countActivity } from './more.mjs';
 import { fail, rate, clean } from './chat-policy.mjs';
 import { recordWeekly, weekly, payChampions, gotwBoard } from './economy.mjs';
 import { reviews, review } from './reviews.mjs';
@@ -96,6 +97,7 @@ async function hit(req, res) {
       'INSERT INTO game_plays(source,name,day,plays) VALUES(?,?,?,1) ON CONFLICT(source,name,day) DO UPDATE SET plays=plays+1',
       game.source, game.name, day
     );
+    await countActivity('play');
     if (Date.now() - lastPrune > 3600000) {
       lastPrune = Date.now();
       await run('DELETE FROM game_plays WHERE day<?', day - KEEP_DAYS);

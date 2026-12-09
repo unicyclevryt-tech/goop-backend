@@ -6,6 +6,7 @@ import { usageSummary, health, forgetBlockedCache } from './usage.mjs';
 import { spamShield } from './social.mjs';
 import { showcaseOf } from './hangout.mjs';
 import { earn, levelBonus, cosmeticsFor, championBadges } from './economy.mjs';
+import { receiptsOff, isRichest } from './more.mjs';
 
 const DAY = 86400000;
 const today = () => Math.floor(Date.now() / DAY);
@@ -84,8 +85,9 @@ export async function roomExtras(room, uid, messages) {
   const typers = [...(typing.get(room) || new Map())].filter(([k, t]) => k !== uid && now - t.at < 6000).map(([, t]) => t.label).slice(0, 5);
   const last = messages.at(-1);
   let seenBy = [];
-  if (last && last.uid === uid) {
-    seenBy = (await all(`SELECT u.label FROM room_reads r JOIN users u ON u.id=r.uid WHERE r.room=? AND r.uid<>? AND r.seen>=? ORDER BY r.seen DESC LIMIT 8`,
+  // Read receipts can be turned off: then you neither show as "seen" nor see who has seen yours.
+  if (last && last.uid === uid && !await receiptsOff(uid)) {
+    seenBy = (await all(`SELECT u.label FROM room_reads r JOIN users u ON u.id=r.uid WHERE r.room=? AND r.uid<>? AND r.seen>=? AND r.uid NOT IN (SELECT uid FROM user_prefs WHERE key='receipts' AND value='off') ORDER BY r.seen DESC LIMIT 8`,
       room, uid, last.time)).map(r => r.label);
   }
   const ids = [...new Set(messages.map(m => m.uid))];
@@ -132,6 +134,7 @@ export async function profileExtras(target, viewer) {
   const x = await one('SELECT pronouns,status_text,status_emoji,presence,banner_color,banner_type FROM profile_extra WHERE uid=?', target.id) || {};
   const shown = await shownPresence(target.id);
   badges.unshift(...await championBadges(target.id));
+  if (await isRichest(target.id)) badges.unshift('Richest player this week');
   const cosmetic = (await cosmeticsFor([target.id]))[target.id] || null;
   return {
     pronouns: x.pronouns || '', status: x.status_text || x.status_emoji ? { text: x.status_text || '', emoji: x.status_emoji || '' } : null,
@@ -298,7 +301,8 @@ export async function extrasPost(action, u, d, can, logMod) {
     if (!m) fail(400, 'Use a PNG, WebP or GIF picture.');
     const bytes = Buffer.from(m[2], 'base64');
     if (bytes.length > 50000 || !isImage(m[1], bytes)) fail(400, 'Emoji pictures must be under 50 KB.');
-    if (Number((await one('SELECT count(*) AS n FROM emojis')).n) >= 200) fail(409, 'The server already has 200 custom emoji.');
+    if (Number((await one('SELECT count(*) AS n FROM emojis WHERE name NOT IN (SELECT name FROM club_emojis)')).n) >= 200) fail(409, 'The server already has 200 custom emoji.');
+    if (await one('SELECT 1 FROM club_emojis WHERE name=?', name)) fail(409, 'A club uses that emoji name.');
     await run('INSERT INTO emojis(name,type,data,by_user,time) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET type=excluded.type,data=excluded.data', name, m[1], m[2], u.id, Date.now());
     await logMod(u, 'emoji-add', null, name);
     return {};

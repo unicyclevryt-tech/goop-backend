@@ -12,6 +12,7 @@ import { lookup } from 'node:dns/promises';
 import { track, trackSocket, isBlocked, gatewayList } from './usage.mjs';
 import { requestGame, setStatusInfo } from './community.mjs';
 import { suggest, sharedPlaylist } from './hangout.mjs';
+import { sharedMangaList } from './more.mjs';
 import { duel } from './duel.mjs';
 import { sports } from './sports.mjs';
 import { handleGoopWisp, wispPath } from './goop-wisp.mjs';
@@ -141,6 +142,10 @@ const server=http.createServer(async(req,res)=>{
    const ip=String(req.headers['x-forwarded-for']||'').split(',')[0].trim()||req.socket.remoteAddress||'';
    return reply(res,200,await suggest(body||{},ip));
   }catch(e){return reply(res,e.status||500,{error:e.status?e.message:'Could not save the suggestion.'});}
+ }
+ // A shared manga reading list, by its code.
+ if (/^\/api\/manga-list\/[a-f0-9]{8}$/.test(pathname) && req.method==='GET'){
+  try{return reply(res,200,await sharedMangaList(pathname.slice(16)));}catch(e){return reply(res,e.status||500,{error:e.status?e.message:'Could not load the reading list.'});}
  }
  // A shared music playlist, by its code.
  if (/^\/api\/playlist\/[a-f0-9]{8}$/.test(pathname) && req.method==='GET'){
