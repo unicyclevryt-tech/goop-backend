@@ -11,7 +11,7 @@ r=await call('buy',amy,{item:'color-mint'});ok(r.owned,'buys a name colour');w=a
 r=await call('equip',amy,{item:'color-mint'});ok(r.equipped==='color-mint','equips it');
 r=await call('equip',amy,{item:'frame-gold'});ok(r.status===403,'level-locked frame refused');
 r=await call('equip',amy,{item:'badge-goop'});ok(r.status===403,'level 3 badge locked at level 2');
-let m=await call('messages/general',amy);ok(m.looks[m.messages[0].uid]?.cosmetic?.color==='#6ee7b7','name colour shows in chat');
+let m=await call('messages/general',amy);ok(m.looks[m.messages.find(x=>x.uid!=='goop-bot').uid]?.cosmetic?.color==='#6ee7b7','name colour shows in chat');
 let p=await call('profile/amy',amy);ok(p.cosmetic?.color==='#6ee7b7','and on the profile');
 // tournaments
 await call('link-visitor',amy,{visitor:'v-amyvisitor1'});

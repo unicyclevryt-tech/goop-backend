@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {clean, isImage, maxImageBytes} from './chat-policy.mjs';
 import {all, one, run, trimMessages, withStore} from './chat-store.mjs';
+import {claimLinkCode} from './hundred.mjs';
 
 const snowflake = value => typeof value === 'string' && /^[1-9]\d{16,19}$/.test(value);
 const epoch = 1420070400000n;
@@ -64,6 +65,8 @@ async function discordPicture(msg, request) {
 
 async function importText(config, msg, picture=null) {
   if (!fromMember(config, msg) || (!msg.content && !picture)) return;
+  // "goop-link CODE" links a Goop account to this Discord account; the code is never shown in Goop chat.
+  if (msg.content && await claimLinkCode(msg.content, msg.author.id)) return;
   let text='';
   if (msg.content) {
     try { text=clean(msg.content,'message',1200); } catch (error) { if (error.status === 400) return; throw error; }

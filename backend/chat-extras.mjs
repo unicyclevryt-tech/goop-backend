@@ -7,6 +7,7 @@ import { spamShield } from './social.mjs';
 import { showcaseOf } from './hangout.mjs';
 import { earn, levelBonus, cosmeticsFor, championBadges } from './economy.mjs';
 import { receiptsOff, isRichest } from './more.mjs';
+import { anniversaryBadge } from './hundred.mjs';
 
 const DAY = 86400000;
 const today = () => Math.floor(Date.now() / DAY);
@@ -121,7 +122,8 @@ export async function profileExtras(target, viewer) {
   const look = await one('SELECT color,emoji,banner,fav_games,avatar_type FROM profile_style WHERE uid=?', target.id) || {};
   const badges = [];
   const early = await one('SELECT count(*) AS n FROM profiles WHERE joined IS NOT NULL AND joined<?', target.joined || Date.now());
-  if (target.joined && Number(early.n) < 100) badges.push('Early member');
+  if (target.joined && Number(early.n) < 100) badges.push('Founding 100');
+  const anniversary = anniversaryBadge(target.joined); if (anniversary) badges.push(anniversary);
   const top = await all('SELECT uid FROM user_activity WHERE day>? GROUP BY uid ORDER BY sum(msgs) DESC LIMIT 3', today() - 7);
   if (top.some(r => r.uid === target.id) && s.week > 0) badges.push('Top poster this week');
   if (s.xp >= 1000) badges.push('Chatterbox');
@@ -142,6 +144,7 @@ export async function profileExtras(target, viewer) {
     ...s, badges, online: shown !== 'offline', playing: shown === 'offline' ? null : playingNow(target.id), listening: shown === 'offline' ? null : listeningNow(target.id), watching: shown === 'offline' ? null : watchingNow(target.id), reading: shown === 'offline' ? null : readingNow(target.id),
     look: { color: look.color || null, emoji: look.emoji || null, banner: look.banner || 'none', picture: !!look.avatar_type },
     favGames: look.fav_games ? JSON.parse(look.fav_games) : [], showcase: await showcaseOf(target.id),
+    memberNumber: target.joined ? Number(early.n) + 1 : null,
     friend: !rel ? 'none' : rel.status === 'friends' ? 'friends' : rel.a === viewer ? 'sent' : 'received',
   };
 }
@@ -192,7 +195,7 @@ export async function extrasGet(action, u, can) {
       activeToday: await n('SELECT count(DISTINCT uid) AS n FROM user_activity WHERE day=?', today()),
       messagesToday: await n('SELECT sum(msgs) AS n FROM user_activity WHERE day=?', today()),
       newThisWeek: await n('SELECT count(*) AS n FROM profiles WHERE joined>?', Date.now() - 7 * DAY),
-      accounts: await n('SELECT count(*) AS n FROM users'),
+      accounts: await n("SELECT count(*) AS n FROM users WHERE id<>'goop-bot'"),
       openReports: await n('SELECT count(*) AS n FROM reports'),
       bans: await n('SELECT count(*) AS n FROM bans WHERE until IS NULL OR until>?', Date.now()),
       slowed: await n('SELECT count(*) AS n FROM user_slowmode WHERE until>?', Date.now()),
@@ -397,5 +400,5 @@ export async function publicImage(kind, uid) {
 export async function publicInfo() {
   const now = Date.now();
   const a = await one('SELECT id,text FROM announcements WHERE starts<=? AND ends>? ORDER BY starts DESC LIMIT 1', now, now);
-  return { announcement: a ? { id: a.id, text: a.text } : null, rules: await setting('rules', '') };
+  return { announcement: a ? { id: a.id, text: a.text } : null, rules: await setting('rules', ''), onlineNow: [...presence.values()].filter(p => Date.now() - p.at < 2 * 60000).length };
 }

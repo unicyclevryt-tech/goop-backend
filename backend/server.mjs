@@ -1,4 +1,5 @@
 import {startDiscordBridge} from './discord-bridge.mjs';
+import {startHundred} from './hundred.mjs';
 import {chat} from './chat.mjs';
 import http from 'node:http';
 import https from 'node:https';
@@ -284,3 +285,4 @@ server.listen(PORT,HOST,()=>console.log(`Goop gateway listening at http://localh
 
 setStatusInfo(()=>({services:Object.fromEntries(['movies','music','manga'].map(name=>{const s=seen[name];return [name,{state:!s.ok&&!s.fail?'unknown':(s.ok||0)>=(s.fail||0)?'ok':'down'}];}))}));
 startDiscordBridge();
+startHundred();

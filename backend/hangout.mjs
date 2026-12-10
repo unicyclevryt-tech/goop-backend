@@ -17,7 +17,7 @@
 import { randomUUID } from 'node:crypto';
 import { one, all, run, withStore } from './chat-store.mjs';
 import { fail, rate, clean, permissions } from './chat-policy.mjs';
-import { add } from './economy.mjs';
+import { add, logCoins } from './economy.mjs';
 import { voiceCount } from './chat-voice.mjs';
 
 const DAY = 86400000;
@@ -86,7 +86,8 @@ async function gift(u, d) {
   if (w < coins) fail(400, 'You only have ' + w + ' coins.');
   const note = d.note ? clean(String(d.note).slice(0, 120), 'message', 120) : '';
   await run('UPDATE wallets SET coins=coins-? WHERE uid=?', coins, u.id);
-  await add(to, coins);
+  await logCoins(u.id, -coins, 'Sent coins');
+  await add(to, coins, 'Coins from a member');
   await run('INSERT INTO gifts(id,sender,recipient,coins,message,note,time) VALUES(?,?,?,?,?,?,?)', randomUUID(), u.id, to, coins, message, note, Date.now());
   await run('DELETE FROM gifts WHERE time<?', Date.now() - 60 * DAY);
   return { coins: w - coins };
@@ -159,7 +160,7 @@ async function advent(u, d) {
   if (!day || day > 25) fail(409, 'The advent calendar is open from December 1 to 25.');
   if (want !== day) fail(400, want > day ? 'No peeking! That door opens on December ' + want + '.' : 'That door has closed. Open today’s door.');
   if (!await run('INSERT OR IGNORE INTO advent(uid,year,day) VALUES(?,?,?)', u.id, year, day)) fail(409, 'You already opened today’s door.');
-  await add(u.id, adventCoins(day));
+  await add(u.id, adventCoins(day), 'Advent calendar');
   const item = ADVENT_ITEMS[day] || null;
   if (item) await run('INSERT OR IGNORE INTO owned_items(uid,item,time) VALUES(?,?,?)', u.id, item, Date.now());
   return { coins: adventCoins(day), item };
@@ -171,7 +172,7 @@ async function coinHunt(u) {
   const used = Number((await one("SELECT n FROM earn_log WHERE uid=? AND day=? AND kind='hunt'", u.id, today()))?.n || 0);
   if (used >= HUNT.cap) return { coins: 0, left: 0 };
   await run("INSERT INTO earn_log(uid,day,kind,n) VALUES(?,?,'hunt',1) ON CONFLICT(uid,day,kind) DO UPDATE SET n=n+1", u.id, today());
-  await add(u.id, HUNT.coins);
+  await add(u.id, HUNT.coins, 'Seasonal hunt');
   return { coins: HUNT.coins, left: HUNT.cap - used - 1 };
 }
 

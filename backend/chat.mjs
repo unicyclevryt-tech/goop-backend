@@ -6,6 +6,7 @@ import { socialGet, socialPost, banAppeal } from './social.mjs';
 import { adEarnings } from './ads.mjs';
 import { sportsFun } from './sports-fun.mjs';
 import { moreGet, morePost, countActivity } from './more.mjs';
+import { hundredGet, hundredPost, hundredPublic, publicGameTags, recordInvite, welcome } from './hundred.mjs';
 import { touch, beforeSend, afterSend, pollEnds, savePollEnd, pollOpen, roomExtras, profileExtras, extrasGet, extrasPost, publicInfo, publicProfile, publicImage } from './chat-extras.mjs';
 import { invitation, playerRoute } from './player.mjs';
 import {randomBytes, randomUUID} from 'node:crypto';
@@ -104,6 +105,8 @@ async function auth(action,d,ip){
       await run('INSERT INTO users(id,handle,label,email,salt,hash,recovery) VALUES(?,?,?,?,?,?,?)',id,name,name,email||null,salt,pass,digest(recovery));
       await run('INSERT OR IGNORE INTO profiles(uid,joined) VALUES(?,?)',id,Date.now());
       await countActivity('join');
+      if(typeof d.ref==='string'&&d.ref)await recordInvite(id,d.ref);
+      await welcome(id);
       return {token:await issue(id),user:publicUser(await getUser(id)),recovery};
     });
   }
@@ -471,6 +474,7 @@ async function route(action,method,u,d,key) {
     const hang=await hangoutGet(action,u);if(hang!==undefined)return hang;
     if(action==='scheduled')return scheduledList(u);
     const extraMore=await moreGet(action,u);if(extraMore!==undefined)return extraMore;
+    const big=await hundredGet(action,u);if(big!==undefined)return big;
     fail(404,'Chat endpoint not found.');
   }
   if(action==='logout'){await run('DELETE FROM sessions WHERE hash=?',key);disconnect(uid,key);endAccountVisits(uid,key);return {};}
@@ -481,6 +485,7 @@ async function route(action,method,u,d,key) {
   { const social=await socialPost(action,u,d,logMod);if(social!==undefined)return social; }
   { const hang=await hangoutPost(action,u,d);if(hang!==undefined)return hang; }
   { const extraMore=await morePost(action,u,d);if(extraMore!==undefined)return extraMore; }
+  { const big=await hundredPost(action,u,d);if(big!==undefined)return big; }
   if(action==='schedule-message'){
     rate('schedule:'+uid,20,3600000);canSpeak(u);
     const room=validString(d.room,80);await thread(room,u);
@@ -660,7 +665,8 @@ export async function chat(req,res,pathname,origins){
       closeVisit(Buffer.concat(parts).toString());
       return reply(200,{});
     }
-    if(action==='public-info'&&req.method==='GET')return reply(200,await withStore(false,async()=>({...await publicInfo(),...await communityPublic(),...await hangoutPublic()})));
+    if(action==='public-info'&&req.method==='GET')return reply(200,await withStore(false,async()=>({...await publicInfo(),...await communityPublic(),...await hangoutPublic(),...await hundredPublic()})));
+    if(action==='public-game-tags'&&req.method==='GET')return reply(200,await withStore(false,publicGameTags));
     if(/^public-profile\/[\w:-]{1,80}$/.test(action)&&req.method==='GET'){rate('public-profile:'+req.socket.remoteAddress,120);return reply(200,await withStore(false,()=>publicProfile(action.slice(15))));}
     if(/^public-image\/(avatar|banner)\/[\w:-]{1,80}$/.test(action)&&req.method==='GET'){const [,kind,uid]=action.split('/');return reply(200,await withStore(false,()=>publicImage(kind,uid)));}
     // Ban appeals: banned people can't sign in, so they prove it's their account with the password here.

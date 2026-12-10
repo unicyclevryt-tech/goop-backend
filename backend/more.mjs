@@ -25,7 +25,8 @@
 import { randomUUID } from 'node:crypto';
 import { one, all, run, withStore } from './chat-store.mjs';
 import { fail, rate, clean, permissions } from './chat-policy.mjs';
-import { add, ITEMS } from './economy.mjs';
+import { add, logCoins, ITEMS } from './economy.mjs';
+import { postAsGoop } from './hundred.mjs';
 
 const DAY = 86400000, HOUR = 3600000;
 const today = () => Math.floor(Date.now() / DAY);
@@ -81,7 +82,7 @@ async function saveBackup(u, d) {
 
 // ---------- Tournaments with brackets (for the online games) ----------
 const T_GAMES = { chess: 'Chess', connect4: 'Connect 4', checkers: 'Checkers', tictactoe: 'Tic-Tac-Toe', battleship: 'Battleship', mancala: 'Mancala', dots: 'Dots and boxes', other: 'Any game' };
-const PRIZE = [150, 50];
+const PRIZE = [150, 50], BIG_PRIZE = [500, 200];
 function buildBracket(players) {
   const list = [...players].sort(() => Math.random() - .5);
   let size = 2; while (size < list.length) size *= 2;
@@ -108,9 +109,10 @@ async function tournamentList(u) {
   const names = {};
   if (ids.size) for (const r of await all(`SELECT id,label,handle FROM users WHERE id IN (${[...ids].map(() => '?').join(',')})`, ...ids)) names[r.id] = { label: r.label, handle: r.handle };
   const staff = permissions(u.staff || 0).kick;
+  const big = new Set((await all('SELECT tid FROM tourney_big')).map(r => r.tid));
   return {
-    games: T_GAMES, prize: PRIZE,
-    tournaments: rows.map(t => ({ id: t.id, name: t.name, game: t.game, gameLabel: T_GAMES[t.game] || t.game, size: Number(t.size), status: t.status, created: Number(t.created),
+    games: T_GAMES, prize: PRIZE, bigPrize: BIG_PRIZE, staff,
+    tournaments: rows.map(t => ({ id: t.id, big: big.has(t.id), name: t.name, game: t.game, gameLabel: T_GAMES[t.game] || t.game, size: Number(t.size), status: t.status, created: Number(t.created),
       host: names[t.owner]?.label || 'Someone', mine: t.owner === u.id, canManage: t.owner === u.id || staff, joined: players[t.id].includes(u.id),
       players: players[t.id].map(id => ({ id, ...(names[id] || { label: 'Someone' }) })), bracket: t.bracket ? JSON.parse(t.bracket) : null, winner: t.winner ? names[t.winner]?.label || 'Someone' : null })),
     names, me: u.id,
@@ -130,6 +132,7 @@ async function tournamentPost(action, u, d) {
     const id = shortId();
     await run("INSERT INTO tournaments(id,name,game,owner,size,status,created) VALUES(?,?,?,?,?,'open',?)", id, name, d.game, u.id, size, Date.now());
     await run('INSERT INTO tourney_players(tid,uid,time) VALUES(?,?,?)', id, u.id, Date.now());
+    if (d.big && staff) { await run('INSERT OR IGNORE INTO tourney_big(tid) VALUES(?)', id); await postAsGoop('A big tournament just opened: ' + name + ' (' + T_GAMES[d.game] + ', ' + size + ' players). The winner gets ' + BIG_PRIZE[0] + ' coins! Join it in Community, then Tournaments.'); }
     await run("DELETE FROM tourney_players WHERE tid IN (SELECT id FROM tournaments WHERE status='done' AND created<?)", Date.now() - 30 * DAY);
     await run("DELETE FROM tournaments WHERE status='done' AND created<?", Date.now() - 30 * DAY);
     return { id };
@@ -175,9 +178,12 @@ async function tournamentPost(action, u, d) {
       await run("UPDATE tournaments SET status='done',bracket=?,winner=? WHERE id=?", JSON.stringify(rounds), final.w, t.id);
       // Prizes when at least 4 played, and at most one first prize a day per person.
       if (count >= 4) {
-        const runner = final.a === final.w ? final.b : final.a;
-        if (await run('INSERT OR IGNORE INTO tourney_wins(uid,day) VALUES(?,?)', final.w, today())) await add(final.w, PRIZE[0]);
-        if (runner) await add(runner, PRIZE[1]);
+        const runner = final.a === final.w ? final.b : final.a, isBig = !!(await one('SELECT 1 FROM tourney_big WHERE tid=?', t.id)), prize = isBig ? BIG_PRIZE : PRIZE;
+        if (await run('INSERT OR IGNORE INTO tourney_wins(uid,day) VALUES(?,?)', final.w, today()) || isBig) await add(final.w, prize[0], 'Won a tournament');
+        if (runner) await add(runner, prize[1], 'Tournament runner-up');
+        // Results go to Goop chat (and Discord, when the chat is linked to it).
+        const label = async id => (await one('SELECT label FROM users WHERE id=?', id))?.label || 'Someone';
+        await postAsGoop('Tournament results: ' + await label(final.w) + ' won ' + t.name + ' (' + (T_GAMES[t.game] || t.game) + ')' + (runner ? ', with ' + await label(runner) + ' in second place' : '') + '. Congrats!');
       }
       return { done: true, winner: final.w };
     }
@@ -230,7 +236,7 @@ async function wheel(u, spin) {
     if (it) { await run('INSERT OR IGNORE INTO owned_items(uid,item,time) VALUES(?,?,?)', u.id, it.id, Date.now()); prize = { item: it.id, name: it.name }; }
     else prize = { coins: 50 };
   }
-  if (prize.coins) await add(u.id, prize.coins);
+  if (prize.coins) await add(u.id, prize.coins, 'Daily wheel');
   await run('INSERT INTO wheel_spins(uid,day,prize) VALUES(?,?,?)', u.id, today(), JSON.stringify(prize));
   await run('DELETE FROM wheel_spins WHERE day<?', today() - 7);
   return { spunToday: true, prize, index, segments: segmentLabels(), coins: await coinsOf(u.id), nextAt: (today() + 1) * DAY };
@@ -285,7 +291,7 @@ async function tradeAnswer(u, d) {
   await takeOff(t.sender, t.give);
   await run('UPDATE owned_items SET uid=?,time=? WHERE uid=? AND item=?', u.id, Date.now(), t.sender, t.give);
   if (t.want) { await takeOff(u.id, t.want); await run('UPDATE owned_items SET uid=?,time=? WHERE uid=? AND item=?', t.sender, Date.now(), u.id, t.want); }
-  if (Number(t.coins)) { await run('UPDATE wallets SET coins=coins-? WHERE uid=?', Number(t.coins), t.sender); await add(u.id, Number(t.coins)); }
+  if (Number(t.coins)) { await run('UPDATE wallets SET coins=coins-? WHERE uid=?', Number(t.coins), t.sender); await logCoins(t.sender, -Number(t.coins), 'Trade'); await add(u.id, Number(t.coins), 'Trade'); }
   await run("UPDATE trade_offers SET status='done' WHERE id=?", t.id);
   await run("UPDATE trade_offers SET status='cancelled' WHERE status='open' AND id<>? AND ((sender=? AND give=?) OR (sender=? AND give=?))", t.id, t.sender, t.give, u.id, t.want || '');
   return { ok: true };

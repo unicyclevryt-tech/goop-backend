@@ -28,7 +28,7 @@ r=await call('profile',{token:amy,data:{bio:'fuk'}});ok(r.status===400,'bio filt
 // unread
 await call('read',{token:bob,data:{room:'general'}});
 let h=await call('home',{token:bob});ok(!h.unread.general,'nothing unread after reading');
-await call('messages/general',{token:amy,data:{text:'new one',nonce:nonce()}});await call('messages/general',{token:amy,data:{text:'new two',nonce:nonce()}});
+await call('read',{token:amy,data:{room:'general'}});await call('messages/general',{token:amy,data:{text:'new one',nonce:nonce()}});await call('messages/general',{token:amy,data:{text:'new two',nonce:nonce()}});
 h=await call('home',{token:bob});ok(h.unread.general===2,'two unread: '+JSON.stringify(h.unread));
 h=await call('home',{token:amy});ok(!h.unread.general||h.unread.general<3,'own messages do not count');
 // ratings + broken + hidden

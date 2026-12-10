@@ -44,7 +44,7 @@ async function settleDay(league, date, board) {
       const w = winnerSide(g); if (!w) continue;
       const right = w === p.side ? 1 : 0;
       await run('UPDATE pickem SET result=? WHERE uid=? AND league=? AND game=? AND result IS NULL', w === 'tie' ? 2 : right, p.uid, league, p.game);
-      if (right) await add(p.uid, PICK_COINS);
+      if (right) await add(p.uid, PICK_COINS, "Pick'em");
     }
   });
 }
@@ -118,7 +118,7 @@ async function payFantasy() {
   const by = new Map(); for (const r of rows) (by.get(r.uid) || by.set(r.uid, []).get(r.uid)).push(r);
   const ranked = [...by].map(([uid, rs]) => ({ uid, pts: lineupPoints(rs) })).filter(x => x.pts > 0).sort((a, b) => b.pts - a.pts);
   const prizes = [150, 100, 50];
-  for (let k = 0; k < Math.min(3, ranked.length); k++) await add(ranked[k].uid, prizes[k]);
+  for (let k = 0; k < Math.min(3, ranked.length); k++) await add(ranked[k].uid, prizes[k], 'Fantasy sports prize');
   await run("INSERT INTO site_settings(key,value) VALUES('fantasy-paid',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", String(week));
 }
 
@@ -260,7 +260,7 @@ export async function sportsFun(action, method, u, d) {
         if (await one('SELECT 1 FROM sports_trivia WHERE uid=? AND day=?', u.id, day)) fail(409, 'You already played today. New questions tomorrow.');
         const score = qs.reduce((n, q, i) => n + (answers[i] === q.answer ? 1 : 0), 0);
         await run('INSERT INTO sports_trivia(uid,day,score) VALUES(?,?,?)', u.id, day, score);
-        if (score) await add(u.id, score * TRIVIA_COINS);
+        if (score) await add(u.id, score * TRIVIA_COINS, 'Sports trivia');
         return { score, total: qs.length, answers: qs.map(q => q.answer), coins: score * TRIVIA_COINS };
       });
     }
