@@ -63,8 +63,11 @@ export async function socialGet(action, u) {
     const owner = await one('SELECT id FROM users WHERE handle=?', action.slice(10));
     if (!owner) fail(404, 'No account has that name.');
     const staff = permissions(u.staff || 0).kick;
-    const rows = await all('SELECT g.id,g.text,g.time,g.uid,u.label,u.handle FROM guestbook g JOIN users u ON u.id=g.uid WHERE g.owner=? ORDER BY g.time DESC LIMIT 50', owner.id);
-    return { entries: rows.map(r => ({ id: r.id, text: r.text, time: Number(r.time), label: r.label, handle: r.handle, canDelete: r.uid === u.id || owner.id === u.id || staff })) };
+    const rows = await all(`SELECT g.id,g.text,g.time,g.uid,u.label,u.handle,
+      (SELECT count(*) FROM guestbook_likes k WHERE k.gid=g.id) AS likes,
+      (SELECT count(*) FROM guestbook_likes k WHERE k.gid=g.id AND k.uid=?) AS liked
+      FROM guestbook g JOIN users u ON u.id=g.uid WHERE g.owner=? ORDER BY g.time DESC LIMIT 50`, u.id, owner.id);
+    return { entries: rows.map(r => ({ id: r.id, text: r.text, time: Number(r.time), label: r.label, handle: r.handle, likes: Number(r.likes), liked: !!Number(r.liked), canDelete: r.uid === u.id || owner.id === u.id || staff })) };
   }
   if (action === 'appeals') {
     if (!permissions(u.staff || 0).tempBan) fail(403, 'Admins and above review ban appeals.');

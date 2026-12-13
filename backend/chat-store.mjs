@@ -113,6 +113,16 @@ CREATE TABLE IF NOT EXISTS suggestion_votes(sid TEXT NOT NULL, uid TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS discord_accounts(uid TEXT PRIMARY KEY, discord_id TEXT UNIQUE NOT NULL, time INTEGER NOT NULL, roles TEXT);
 CREATE TABLE IF NOT EXISTS tourney_big(tid TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS item_gifts(id TEXT PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL, item TEXT NOT NULL, time INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS high_scores(game TEXT NOT NULL, uid TEXT NOT NULL, label TEXT NOT NULL, score INTEGER NOT NULL, replay TEXT, time INTEGER NOT NULL, PRIMARY KEY(game,uid));
+CREATE INDEX IF NOT EXISTS high_scores_board ON high_scores(game,score);
+CREATE TABLE IF NOT EXISTS collections(code TEXT PRIMARY KEY, uid TEXT NOT NULL, name TEXT NOT NULL, games TEXT NOT NULL, time INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS collections_by_user ON collections(uid,time);
+CREATE TABLE IF NOT EXISTS raffle_tickets(week INTEGER NOT NULL, uid TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(week,uid));
+CREATE TABLE IF NOT EXISTS bounties(id TEXT PRIMARY KEY, text TEXT NOT NULL, reward INTEGER NOT NULL, status TEXT NOT NULL, winner TEXT, time INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS kudos(mid TEXT NOT NULL, giver TEXT NOT NULL, uid TEXT NOT NULL, time INTEGER NOT NULL, PRIMARY KEY(mid,giver));
+CREATE INDEX IF NOT EXISTS kudos_uid ON kudos(uid);
+CREATE TABLE IF NOT EXISTS market_listings(id TEXT PRIMARY KEY, seller TEXT NOT NULL, item TEXT NOT NULL, price INTEGER NOT NULL, time INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS guestbook_likes(gid TEXT NOT NULL, uid TEXT NOT NULL, PRIMARY KEY(gid,uid));
 UPDATE users SET admin=0 WHERE admin<>0;
 `;
 const rooms = [['general','general','text'],['games','games','text'],['off-topic','off-topic','text'],['voice-lounge','Lounge','voice']];

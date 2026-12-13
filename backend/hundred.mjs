@@ -359,7 +359,7 @@ async function calendar(u) {
 }
 
 // ---------- Lists synced to the account ----------
-const SYNC_KEYS = ['watchlist', 'bookmarks'];
+const SYNC_KEYS = ['watchlist', 'bookmarks', 'continue'];
 async function syncPost(u, d) {
   if (!SYNC_KEYS.includes(d.key)) fail(400, 'Unknown list.');
   rate('sync:' + u.id, 120, HOUR);
