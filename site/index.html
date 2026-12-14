@@ -12009,6 +12009,7 @@ async function checkAds(){
   const body=openDialog('Ads on this network');const st=window.goopAdStatus||{};
   const line=t=>{const p=document.createElement('p');p.textContent=t;body.append(p);return p;};
   line('Goop server: '+(st.server?new URL(st.server).host:'none')+' · ad settings: '+(st.settings||'unknown'));
+  if(st.noAds)line('Staff mode: Goop is ad-free on this device.').className='muted';
   for(const s of st.scripts||[])line('Ad script from '+s.host+': '+(s.state==='blocked'?'blocked by this computer or network':s.state));
   if(st.link){const p=line('Click ad ('+st.link+'): checking…');
     try{await fetch('https://'+st.link+'/',{mode:'no-cors',cache:'no-store',signal:AbortSignal.timeout(6000)});p.textContent='Click ad ('+st.link+'): reachable';}
@@ -12494,6 +12495,18 @@ function holiday(){
 window.goopAdStatus={server:playsBase(),settings:'checking',scripts:[],link:''};
 void (async()=>{
   const st=window.goopAdStatus;
+  // Staff and admins get an ad-free Goop. Once a staff account signs in on a device we remember it, so the
+  // staff link stays ad-free without signing in every visit; a normal account signing in on the device clears it.
+  const STAFF_NOADS='goop-staff-noads';
+  const signedInInfo=()=>{try{return (window.goopChatSignedIn&&window.goopChatSignedIn())||null;}catch{return null;}};
+  const staffNow=()=>{const s=signedInInfo();return !!(s&&(s.admin||(s.staff||0)>=1));};
+  const staffFlag=()=>{try{return localStorage.getItem(STAFF_NOADS)==='1';}catch{return false;}};
+  const markStaff=v=>{try{v?localStorage.setItem(STAFF_NOADS,'1'):localStorage.removeItem(STAFF_NOADS);}catch{}};
+  const noAds=()=>staffNow()||staffFlag();
+  const refreshStaff=()=>{const s=signedInInfo();if(staffNow())markStaff(true);else if(s)markStaff(false);st.noAds=noAds();};
+  window.addEventListener('goop-chat-auth',refreshStaff);refreshStaff();
+  // The ?staff / ?noads link only turns ads off once a staff account is confirmed on this device.
+  try{const q=new URLSearchParams(location.search);if((q.has('staff')||q.has('noads'))&&staffNow())markStaff(true),st.noAds=true;}catch{}
   if(!playsBase()){st.settings='no server';return;}
   let ads=null;try{ads=(await (await fetch(playsBase()+'/api/server-info',{signal:AbortSignal.timeout(20000)})).json()).ads;st.settings=ads?'received':'ads are off on the server';}catch{st.settings='could not reach the server';}
   if(!ads)return;
@@ -12506,21 +12519,21 @@ void (async()=>{
   const ownHost=h=>!h||h===location.host||h===gatewayHost||/(^|\.)(justwatch\.com|youtube\.com|youtu\.be|github\.com|githubusercontent\.com|jsdelivr\.net|discord\.gg|discord\.com|google\.com|lrclib\.net)$/i.test(h);
   const isAd=url=>{try{const u=new URL(String(url||''),location.href);return /^https?:$/.test(u.protocol)&&!ownHost(u.host);}catch{return false;}};
   const realOpen=window.open.bind(window);
-  window.goopOpenAd=url=>{adMark();return realOpen(url,'_blank','noopener');};
+  window.goopOpenAd=url=>{if(noAds())return null;adMark();return realOpen(url,'_blank','noopener');};
   window.open=function(url,...rest){
-    if(isAd(url)){if(Date.now()-adLast()<adWait)return null;adMark();}
+    if(isAd(url)){if(noAds()||Date.now()-adLast()<adWait)return null;adMark();}
     return realOpen(url,...rest);
   };
   // Some ad scripts open tabs by clicking a hidden link instead.
   window.addEventListener('click',e=>{
     const a=e.target?.closest?.('a[href]');if(!a||a.target!=='_blank'||!isAd(a.href)||a.isConnected&&a.offsetParent!==null&&e.isTrusted)return;
-    if(Date.now()-adLast()<adWait){e.preventDefault();e.stopImmediatePropagation();}else adMark();
+    if(noAds()||Date.now()-adLast()<adWait){e.preventDefault();e.stopImmediatePropagation();}else adMark();
   },true);
   // Ad network scripts (Social Bar, Popunder), added once each.
   // This address's own codes if the server lists them (GOOP_AD_SITES), otherwise the general ones.
   const here=location.hostname.toLowerCase().replace(/^www\./,'');
   const scripts=ads.sites&&Array.isArray(ads.sites[here])?ads.sites[here]:ads.scripts;
-  for(const src of Array.isArray(scripts)?scripts.slice(0,4):[]){
+  for(const src of (noAds()?[]:Array.isArray(scripts)?scripts.slice(0,4):[])){
     if(!/^https:\/\//.test(src)||document.querySelector('script[data-goop-ad="'+CSS.escape(src)+'"]'))continue;
     const s=document.createElement('script');s.src=src;s.async=true;s.dataset.goopAd=src;
     const rec={host:(()=>{try{return new URL(src).host}catch{return src}})(),state:'loading'};st.scripts.push(rec);
@@ -12530,6 +12543,7 @@ void (async()=>{
   try{st.link=new URL(ads.link).host;}catch{}
   const cooldown=adWait;
   document.addEventListener('click',e=>{
+    if(noAds())return;
     const t=e.target;if(t&&(t.isContentEditable||t.closest?.('input,textarea,select,[contenteditable]')))return;   // not while typing
     // The time is also kept in memory, so the wait still works where the browser blocks saved data.
     if(Date.now()-adLast()<cooldown)return;
@@ -14287,7 +14301,7 @@ async function api(path,data) {
 function errorText(id,msg){$(id).textContent=msg;}
 // Other screens (Sports' pick'em, fantasy, game chat) use the signed-in account through these.
 window.goopChatApi=(p,d)=>token?api(p,d):Promise.reject(Object.assign(Error('Sign in to Goop Chat first.'),{status:401}));
-window.goopChatSignedIn=()=>token&&user?{label:user.label,handle:user.handle}:null;
+window.goopChatSignedIn=()=>token&&user?{label:user.label,handle:user.handle,staff:user.staff||0,admin:!!user.admin}:null;
 // Show or hide the password while typing it.
 {
   const box=$('password'),toggle=node('button','Show','link'),row=node('span',undefined,'passwordRow');
