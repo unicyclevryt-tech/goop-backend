@@ -7,6 +7,7 @@ import { spamShield } from './social.mjs';
 import { showcaseOf } from './hangout.mjs';
 import { earn, levelBonus, cosmeticsFor, championBadges } from './economy.mjs';
 import { receiptsOff, isRichest } from './more.mjs';
+import { pinnedBadge } from './plus2.mjs';
 import { anniversaryBadge } from './hundred.mjs';
 
 const DAY = 86400000;
@@ -146,7 +147,7 @@ export async function profileExtras(target, viewer) {
     ...s, badges, online: shown !== 'offline', playing: shown === 'offline' ? null : playingNow(target.id), listening: shown === 'offline' ? null : listeningNow(target.id), watching: shown === 'offline' ? null : watchingNow(target.id), reading: shown === 'offline' ? null : readingNow(target.id),
     look: { color: look.color || null, emoji: look.emoji || null, banner: look.banner || 'none', picture: !!look.avatar_type },
     favGames: look.fav_games ? JSON.parse(look.fav_games) : [], showcase: await showcaseOf(target.id),
-    memberNumber: target.joined ? Number(early.n) + 1 : null, karma,
+    memberNumber: target.joined ? Number(early.n) + 1 : null, karma, pinnedBadge: await pinnedBadge(target.id),
     friend: !rel ? 'none' : rel.status === 'friends' ? 'friends' : rel.a === viewer ? 'sent' : 'received',
   };
 }

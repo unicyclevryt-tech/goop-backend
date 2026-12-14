@@ -123,6 +123,15 @@ CREATE TABLE IF NOT EXISTS kudos(mid TEXT NOT NULL, giver TEXT NOT NULL, uid TEX
 CREATE INDEX IF NOT EXISTS kudos_uid ON kudos(uid);
 CREATE TABLE IF NOT EXISTS market_listings(id TEXT PRIMARY KEY, seller TEXT NOT NULL, item TEXT NOT NULL, price INTEGER NOT NULL, time INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS guestbook_likes(gid TEXT NOT NULL, uid TEXT NOT NULL, PRIMARY KEY(gid,uid));
+CREATE TABLE IF NOT EXISTS score_duels(id TEXT PRIMARY KEY, game TEXT NOT NULL, label TEXT NOT NULL, challenger TEXT NOT NULL, target TEXT NOT NULL, c_score INTEGER NOT NULL, t_score INTEGER, status TEXT NOT NULL, time INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS score_duels_target ON score_duels(target,status);
+CREATE INDEX IF NOT EXISTS score_duels_challenger ON score_duels(challenger,time);
+CREATE TABLE IF NOT EXISTS compliments(id TEXT PRIMARY KEY, uid TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, time INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS compliments_uid ON compliments(uid,status);
+CREATE TABLE IF NOT EXISTS birthdays(uid TEXT PRIMARY KEY, month INTEGER NOT NULL, day INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS movie_noms(week INTEGER NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, uid TEXT NOT NULL, time INTEGER NOT NULL, PRIMARY KEY(week,id));
+CREATE TABLE IF NOT EXISTS movie_votes(week INTEGER NOT NULL, uid TEXT NOT NULL, nom TEXT NOT NULL, PRIMARY KEY(week,uid));
+CREATE TABLE IF NOT EXISTS santa_signups(year INTEGER NOT NULL, uid TEXT NOT NULL, match TEXT, gifted INTEGER NOT NULL DEFAULT 0, time INTEGER NOT NULL, PRIMARY KEY(year,uid));
 UPDATE users SET admin=0 WHERE admin<>0;
 `;
 const rooms = [['general','general','text'],['games','games','text'],['off-topic','off-topic','text'],['voice-lounge','Lounge','voice']];

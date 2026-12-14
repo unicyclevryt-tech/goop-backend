@@ -8,6 +8,7 @@ import { sportsFun } from './sports-fun.mjs';
 import { moreGet, morePost, countActivity } from './more.mjs';
 import { hundredGet, hundredPost, hundredPublic, publicGameTags, recordInvite, welcome } from './hundred.mjs';
 import { plusGet, plusPost, plusPublic, plusScores } from './plus.mjs';
+import { plus2Get, plus2Post, plus2Public } from './plus2.mjs';
 import { touch, beforeSend, afterSend, pollEnds, savePollEnd, pollOpen, roomExtras, profileExtras, extrasGet, extrasPost, publicInfo, publicProfile, publicImage } from './chat-extras.mjs';
 import { invitation, playerRoute } from './player.mjs';
 import {randomBytes, randomUUID} from 'node:crypto';
@@ -477,6 +478,7 @@ async function route(action,method,u,d,key) {
     const extraMore=await moreGet(action,u);if(extraMore!==undefined)return extraMore;
     const big=await hundredGet(action,u);if(big!==undefined)return big;
     const plus=await plusGet(action,u);if(plus!==undefined)return plus;
+    const plus2=await plus2Get(action,u);if(plus2!==undefined)return plus2;
     fail(404,'Chat endpoint not found.');
   }
   if(action==='logout'){await run('DELETE FROM sessions WHERE hash=?',key);disconnect(uid,key);endAccountVisits(uid,key);return {};}
@@ -489,6 +491,7 @@ async function route(action,method,u,d,key) {
   { const extraMore=await morePost(action,u,d);if(extraMore!==undefined)return extraMore; }
   { const big=await hundredPost(action,u,d);if(big!==undefined)return big; }
   { const plus=await plusPost(action,u,d);if(plus!==undefined)return plus; }
+  { const plus2=await plus2Post(action,u,d);if(plus2!==undefined)return plus2; }
   if(action==='schedule-message'){
     rate('schedule:'+uid,20,3600000);canSpeak(u);
     const room=validString(d.room,80);await thread(room,u);
@@ -668,7 +671,7 @@ export async function chat(req,res,pathname,origins){
       closeVisit(Buffer.concat(parts).toString());
       return reply(200,{});
     }
-    if(action==='public-info'&&req.method==='GET')return reply(200,await withStore(false,async()=>({...await publicInfo(),...await communityPublic(),...await hangoutPublic(),...await hundredPublic(),...await plusPublic()})));
+    if(action==='public-info'&&req.method==='GET')return reply(200,await withStore(false,async()=>({...await publicInfo(),...await communityPublic(),...await hangoutPublic(),...await hundredPublic(),...await plusPublic(),...await plus2Public()})));
     if(action==='public-game-tags'&&req.method==='GET')return reply(200,await withStore(false,publicGameTags));
     if(/^public-scores\/.+/.test(action)&&req.method==='GET'){rate('public-scores:'+req.socket.remoteAddress,120);return reply(200,await withStore(false,()=>plusScores(null,decodeURIComponent(action.slice(14)))));}
     if(/^public-profile\/[\w:-]{1,80}$/.test(action)&&req.method==='GET'){rate('public-profile:'+req.socket.remoteAddress,120);return reply(200,await withStore(false,()=>publicProfile(action.slice(15))));}
