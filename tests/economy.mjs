@@ -1,5 +1,6 @@
+import http from 'node:http';
 const G=process.env.GOOP_TEST_URL||'http://localhost:4555',B=G+'/api/chat/';const pw='correct horse battery staple';let fails=0;const ok=(c,m)=>{if(!c)fails++;console.log((c?'PASS ':'FAIL ')+m)};
-async function call(path,token,data){const r=await fetch(B+path,{method:data?'POST':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined});return {status:r.status,...await r.json().catch(()=>({}))};}
+async function call(path,token,data){const visit=token?.visit;if(token?.token)token=token.token;const r=await fetch(B+path,{method:data===undefined?'GET':'POST',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(visit?{'X-Goop-Visit':visit}:{}),'Content-Type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)});return {status:r.status,...await r.json().catch(()=>({}))};}
 await call('signup',null,{name:'amy',password:pw});const amy=(await call('signin',null,{name:'amy',password:pw})).token;
 let w=await call('wallet',amy);ok(w.coins===0&&w.items.length>=15,'starts with 0 coins and a shop: '+w.items.length+' items');
 for(let i=0;i<5;i++)await call('messages/general',amy,{text:'hi '+i,nonce:('n-'+Date.now()+i).padEnd(24,'x')});
@@ -20,4 +21,20 @@ ok(s.week?.top?.[0]?.name==='amy'&&s.week.endsAt>Date.now(),'weekly leaderboard:
 r=await call('claim',amy,{kind:'study'});ok(r.got===15,'study session +15');await call('claim',amy,{kind:'study'});ok((await call('claim',amy,{kind:'study'})).got===0,'study coins twice a day');
 w=await call('wallet',amy);ok(w.streak?.streak===1&&w.streak.playedToday&&w.streak.best===1,'play streak started: '+JSON.stringify(w.streak));
 const gw=await (await fetch(B.replace('/api/chat/','/api/plays/gotw'))).json();ok(gw.gotw&&gw.prizes?.[0]===300&&typeof gw.board==='string'&&gw.week,'game of the week board: '+gw.board);
+// ----- owner gets everything free, everywhere -----
+await call('signup',null,{name:'boss',password:pw});
+const oc=await call('signin',null,{name:'test-owner-key-01234567890123'});
+const b=await call('signin',null,{name:'boss',password:pw,continuation:oc.continuation});
+await new Promise(res=>http.get(B+'visit-connection',{headers:{Authorization:'Bearer '+b.token,'X-Goop-Visit':b.visit}},r=>r.once('data',res)));
+const boss={token:b.token,visit:b.visit};
+let ow=await call('wallet',boss);
+ok(ow.owner===true,'owner flag set on the wallet');
+ok(ow.coins===0,'owner has 0 coins but still gets free access');
+ok(ow.items.every(i=>i.price===0),'every shop item is free for the owner');
+ok(ow.items.every(i=>i.owned),'owner owns everything in the shop');
+ok(ow.items.some(i=>i.special)&&ow.items.some(i=>i.limited),'special and limited items show for the owner too');
+r=await call('buy',boss,{item:'badge-gem'});ow=await call('wallet',boss);ok(r.owned&&ow.coins===0,'owner buys a paid item for free');
+r=await call('equip',boss,{item:'frame-gold'});ok(r.equipped==='frame-gold','owner equips a level-locked item at level 1');
+r=await call('equip',boss,{item:'frame-founder'});ok(r.equipped==='frame-founder','owner equips a special item they never bought');
+r=await call('gift-item',boss,{item:'badge-gem',to:'amy'});ow=await call('wallet',boss);ok(r.sent&&ow.coins===0,'owner gifts an item for free');
 console.log('FAILURES:',fails);process.exit(fails?1:0);

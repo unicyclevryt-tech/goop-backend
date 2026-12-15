@@ -28,6 +28,7 @@ jobs:
         env:
           GOOP_CHAT_MOD_CODE: test-moderator-key-0123456789
           GOOP_CHAT_CO_OWNER_CODE: test-co-owner-key-0123456789
+          GOOP_CHAT_ADMIN_CODE: test-owner-key-01234567890123
           GOOP_PUBLIC_IP: 136.64.187.203
           GOOP_NO_RECAP: '1'
           GOOP_DOUBLE_UNTIL: '0'

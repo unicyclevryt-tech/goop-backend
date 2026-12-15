@@ -183,9 +183,10 @@ export async function economyGet(action, u) {
     const owned = new Set((await all('SELECT item FROM owned_items WHERE uid=?', u.id)).map(r => r.item));
     const on = { ...(await one('SELECT color,frame,effect,badge FROM cosmetics WHERE uid=?', u.id) || {}), theme: (await one('SELECT item FROM profile_themes WHERE uid=?', u.id))?.item || null };
     const earnedToday = Object.fromEntries((await all('SELECT kind,n FROM earn_log WHERE uid=? AND day=?', u.id, today())).map(r => [r.kind, Number(r.n)]));
+    const owner = (u.staff || 0) >= 5;
     return { coins: Number(w?.coins || 0), level: lv, earnedToday, caps: EARN, streak: await streakOf(u.id),
-      sale: saleToday(), double: await coinMultiplier() > 1,
-      items: ITEMS.filter(i => (!i.season || new Date().getUTCMonth() + 1 === i.season || owned.has(i.id)) && (!i.special || owned.has(i.id))).map(i => ({ ...i, price: priceOf(i), limited: !!i.season, owned: i.level ? lv >= i.level : owned.has(i.id), equipped: on[i.kind] === i.id })) }
+      sale: saleToday(), double: await coinMultiplier() > 1, owner,
+      items: ITEMS.filter(i => owner || ((!i.season || new Date().getUTCMonth() + 1 === i.season || owned.has(i.id)) && (!i.special || owned.has(i.id)))).map(i => ({ ...i, price: owner ? 0 : priceOf(i), limited: !!i.season, owned: owner || (i.level ? lv >= i.level : owned.has(i.id)), equipped: on[i.kind] === i.id })) }
   }
   if (action === 'coin-history') {
     const rows = await all('SELECT time,delta,reason FROM coin_log WHERE uid=? ORDER BY time DESC LIMIT 150', u.id);
@@ -206,6 +207,11 @@ export async function economyPost(action, u, d) {
     rate('buy:' + u.id, 30);
     const item = byId[d.item];
     if (!item) fail(404, 'That item is not in the shop.');
+    if ((u.staff || 0) >= 5) {
+      // Owners get everything free. Record non-level items so they stay owned; level items need no row.
+      if (!item.level && !(await owns(u.id, item))) await run('INSERT OR IGNORE INTO owned_items(uid,item,time) VALUES(?,?,?)', u.id, item.id, Date.now());
+      return { owned: true };
+    }
     if (item.level) fail(400, 'This one unlocks by itself at level ' + item.level + '.');
     if (item.special) fail(400, 'This item is not in the shop.');
     if (item.season && new Date().getUTCMonth() + 1 !== item.season) fail(400, 'This is a limited-time item. It is back in the shop next December.');
@@ -228,13 +234,13 @@ export async function economyPost(action, u, d) {
     if (to.id === u.id) fail(400, 'Buy it for yourself in the shop instead.');
     if (await one('SELECT 1 FROM blocks WHERE (owner=? AND target=?) OR (owner=? AND target=?)', u.id, to.id, to.id, u.id)) fail(403, 'You cannot send gifts to this account.');
     if (await owns(to.id, item)) fail(409, to.label + ' already has that.');
-    const price = priceOf(item), w = await one('SELECT coins FROM wallets WHERE uid=?', u.id);
+    const price = (u.staff || 0) >= 5 ? 0 : priceOf(item), w = await one('SELECT coins FROM wallets WHERE uid=?', u.id);
     if (Number(w?.coins || 0) < price) fail(400, 'You need ' + (price - Number(w?.coins || 0)) + ' more coins.');
-    await run('UPDATE wallets SET coins=coins-? WHERE uid=?', price, u.id);
-    await logCoins(u.id, -price, 'Gave ' + item.name + ' to ' + to.label);
+    if (price) await run('UPDATE wallets SET coins=coins-? WHERE uid=?', price, u.id);
+    if (price) await logCoins(u.id, -price, 'Gave ' + item.name + ' to ' + to.label);
     await run('INSERT INTO owned_items(uid,item,time) VALUES(?,?,?)', to.id, item.id, Date.now());
     await run('INSERT INTO item_gifts(id,sender,recipient,item,time) VALUES(?,?,?,?,?)', Math.random().toString(36).slice(2, 14), u.id, to.id, item.id, Date.now());
-    return { sent: true, to: to.label, coins: Number(w.coins) - price };
+    return { sent: true, to: to.label, coins: Number(w?.coins || 0) - price };
   }
   if (action === 'equip') {
     const kinds = ['color', 'frame', 'effect', 'badge', 'theme'];
@@ -245,7 +251,7 @@ export async function economyPost(action, u, d) {
     }
     const item = byId[d.item];
     if (!item) fail(404, 'That item is not in the shop.');
-    if (!await owns(u.id, item)) fail(403, item.level ? 'Reach level ' + item.level + ' to use this.' : 'Buy it first.');
+    if ((u.staff || 0) < 5 && !await owns(u.id, item)) fail(403, item.level ? 'Reach level ' + item.level + ' to use this.' : 'Buy it first.');
     if (item.kind === 'theme') { await run('INSERT INTO profile_themes(uid,item) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET item=excluded.item', u.id, item.id); return { equipped: item.id }; }
     await run(`INSERT INTO cosmetics(uid,${item.kind}) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET ${item.kind}=excluded.${item.kind}`, u.id, item.id);
     return { equipped: item.id };
