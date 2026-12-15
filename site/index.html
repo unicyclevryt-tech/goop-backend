@@ -12242,7 +12242,7 @@ async function checkMangaAlerts(){
 }
 setTimeout(()=>void checkMangaAlerts(),6000);
 // ---- What's new: a small card after Goop updates ----
-const WHATS_NEW={version:'2026-12-14',items:['Goop hit 100 members! Founding 100 badge and frame for the first 100 accounts, a thank-you gift and double coins this weekend','Invite friends from Community: you both get 150 coins when they stick around','Community goal on Home: everyone plays toward a shared reward each week','Goop Plaza: walk around and hang out with everyone, with doors to games, the radio and more','Live game show with buzzers and coin prizes, hosted by staff','Level maker: build platformer levels, share them and play everyone’s','Goop Studio: pixel art (use it as your profile picture or club emoji) and a beat maker','Club wars every week, free 4-week seasons with rewards, and big tournaments posted to Discord','Link your Discord account to get your Goop roles there, and vote on suggestions','Chat stickers, welcome messages with a Say hi button, member numbers and anniversary badges','Coin history, a daily shop sale, gifting shop items, and a login calendar','Random game now picks games you have not played, game tags, "New" badges, and an Up next list for music','Saved messages and your watchlist follow your account, quiet hours and a high contrast option in Settings','Achievements: earn coins and badges for milestones like play streaks, levels, friends and tournament wins','High-score boards for each game, with a separate board for you and your friends','Game collections: build a playlist of games and share it with a code','Weekly coin raffle: buy tickets for a chance at the pot','Coin bounties: staff post tasks that pay coins','Marketplace: buy and sell shop items with other members','Kudos: thank a helpful chat message to raise someone\u2019s karma, shown on their profile','Member spotlight and the weekly raffle winner now show on Home','Score duels: challenge a member to beat your best score on a game','A daily ghost: beat the staff target score on one game each day for bonus coins','Mystery crates: open one for a random cosmetic, with coins back on duplicates','Pin a badge to feature it at the top of your profile','Secret Santa: get matched with a member and send an anonymous gift','A compliment wall: send a kind note that shows on someone’s profile after staff check it','Set your birthday for coins and a shoutout on the day','Tonight’s movie: nominate and vote, and the top pick shows on Home','Staff can run giveaways to random active members']};
+const WHATS_NEW={version:'2026-12-15',items:['Goop hit 100 members! Founding 100 badge and frame for the first 100 accounts, a thank-you gift and double coins this weekend','Invite friends from Community: you both get 150 coins when they stick around','Community goal on Home: everyone plays toward a shared reward each week','Goop Plaza: walk around and hang out with everyone, with doors to games, the radio and more','Live game show with buzzers and coin prizes, hosted by staff','Level maker: build platformer levels, share them and play everyone’s','Goop Studio: pixel art (use it as your profile picture or club emoji) and a beat maker','Club wars every week, free 4-week seasons with rewards, and big tournaments posted to Discord','Link your Discord account to get your Goop roles there, and vote on suggestions','Chat stickers, welcome messages with a Say hi button, member numbers and anniversary badges','Coin history, a daily shop sale, gifting shop items, and a login calendar','Random game now picks games you have not played, game tags, "New" badges, and an Up next list for music','Saved messages and your watchlist follow your account, quiet hours and a high contrast option in Settings','Achievements: earn coins and badges for milestones like play streaks, levels, friends and tournament wins','High-score boards for each game, with a separate board for you and your friends','Game collections: build a playlist of games and share it with a code','Weekly coin raffle: buy tickets for a chance at the pot','Coin bounties: staff post tasks that pay coins','Marketplace: buy and sell shop items with other members','Kudos: thank a helpful chat message to raise someone\u2019s karma, shown on their profile','Member spotlight and the weekly raffle winner now show on Home','Score duels: challenge a member to beat your best score on a game','A daily ghost: beat the staff target score on one game each day for bonus coins','Mystery crates: open one for a random cosmetic, with coins back on duplicates','Pin a badge to feature it at the top of your profile','Secret Santa: get matched with a member and send an anonymous gift','A compliment wall: send a kind note that shows on someone’s profile after staff check it','Set your birthday for coins and a shoutout on the day','Tonight’s movie: nominate and vote, and the top pick shows on Home','Staff can run giveaways to random active members','Coin jobs: small daily tasks that pay coins, with a bonus for finishing all three','Trade-up: swap three cosmetics you own for a new one','Starboard: the most-reacted chat messages of the week','A shared watchlist the whole server can add to and tick off together','Member of the week, picked from who chatted and played the most, with a coin reward','Goop Wrapped: see your year on Goop','Press Ctrl+K (or /) anywhere to jump to any section or search']};
 function whatsNew(){
   let seen='';try{seen=localStorage.getItem('goop-whats-new')||'';localStorage.setItem('goop-whats-new',WHATS_NEW.version);}catch{return;}
   if(seen===WHATS_NEW.version)return;
@@ -13319,11 +13319,72 @@ async function openGiveaway(){
   body.append(reward,n,btn('Pick winners',async()=>{try{const g=await h3Api('giveaway',{reward:Number(reward.value)||0,n:Number(n.value)||1});toast('Winners: '+(g.winners.join(', ')||'none'));}catch(e){toast(e.message);}}));
   h3Back(body);
 }
+async function openJobs(){
+  const body=openDialog('Coin jobs');if(!h3Need(body))return;
+  let r;try{r=await h3Api('jobs');}catch(e){h3Fail(body,e);return;}
+  body.append(h3('p','Small daily tasks that pay coins. Finish all three for a bonus. You have '+r.coins+' coins.','muted'));
+  for(const j of r.jobs){const row=h3('div',null,'statusRow');row.append(h3('span',j.name+' · +'+j.coins+(j.claimed?' · done':j.done?' · ready':' · '+j.how)));
+    if(!j.claimed&&j.done)row.append(btn('Claim',async()=>{try{const g=await h3Api('job-claim',{id:j.id});toast('+'+g.paid+' coins'+(g.bonusAwarded?' and +'+g.bonusAwarded+' bonus!':''));await openJobs();}catch(e){toast(e.message);}}));
+    body.append(row);}
+  body.append(h3('p',r.bonus.claimed?'All-done bonus claimed today.':r.bonus.claimable?'Claim your last job to get the +'+r.bonus.coins+' bonus.':'Finish all three jobs for a +'+r.bonus.coins+' bonus.','muted'));
+  h3Back(body);
+}
+async function openTradeUp(){
+  const body=openDialog('Trade-up');if(!h3Need(body))return;
+  let r;try{r=await h3Api('trade-up');}catch(e){h3Fail(body,e);return;}
+  body.append(h3('p','Give up '+r.need+' cosmetics you own for one you do not (or '+r.reward+' coins if you already own them all).','muted'));
+  if(r.owned.length<r.need){body.append(h3('p','You need at least '+r.need+' tradeable cosmetics first. Buy some in the coin shop or open crates.','muted'));h3Back(body);return;}
+  const picks=new Set();const list=h3('div');
+  for(const o of r.owned){const row=h3('label',null,'statusRow');const cb=h3('input');cb.type='checkbox';cb.onchange=()=>{if(cb.checked)picks.add(o.id);else picks.delete(o.id);};row.append(cb,h3('span',o.name+' · '+o.kind));list.append(row);}
+  body.append(list,btn('Trade up '+r.need,async()=>{if(picks.size!==r.need){toast('Pick exactly '+r.need+'.');return;}try{const g=await h3Api('trade-up',{items:[...picks]});toast(g.coins?'You owned everything — got '+g.coins+' coins':'You got '+g.name+'! Put it on in the coin shop.');await openTradeUp();}catch(e){toast(e.message);}}));
+  h3Back(body);
+}
+async function openStarboard(){
+  const body=openDialog('Starboard');if(!h3Need(body))return;
+  let r;try{r=await h3Api('starboard');}catch(e){h3Fail(body,e);return;}
+  body.append(h3('p','The most-reacted messages from the last 7 days.','muted'));
+  if(!r.items.length)body.append(h3('p','No starred messages yet. React to great messages in chat!','muted'));
+  for(const m of r.items){const row=h3('div',null,'statusRow');row.append(h3('span',m.reactions+' reactions · '+m.by+': '+m.text));body.append(row);}
+  h3Back(body);
+}
+async function openWatchlist(){
+  const body=openDialog('Shared watchlist');if(!h3Need(body))return;
+  let r;try{r=await h3Api('watchlist');}catch(e){h3Fail(body,e);return;}
+  body.append(h3('p','A watchlist the whole server adds to and ticks off together.','muted'));
+  const title=h3('input',null,'field');title.maxLength=100;title.placeholder='Title';
+  const kind=h3('select',null,'field');for(const k of ['movie','show','game','other'])kind.add(new Option(k,k));
+  body.append(title,kind,btn('Add',async()=>{if(!title.value.trim()){title.focus();return;}try{await h3Api('watchlist-add',{title:title.value.trim(),kind:kind.value});toast('Added!');await openWatchlist();}catch(e){toast(e.message);}}));
+  if(!r.items.length)body.append(h3('p','Nothing on the list yet.','muted'));
+  for(const it of r.items){const row=h3('div',null,'statusRow');row.append(h3('span',(it.done?'✓ ':'')+it.title+' · '+it.kind+' · by '+it.by));
+    row.append(btn(it.done?'Undo':'Done',async()=>{try{await h3Api('watchlist-done',{id:it.id});await openWatchlist();}catch(e){toast(e.message);}}));
+    row.append(btn('Remove',async()=>{try{await h3Api('watchlist-remove',{id:it.id});await openWatchlist();}catch(e){toast(e.message);}}));
+    body.append(row);}
+  h3Back(body);
+}
+async function openMemberWeek(){
+  const body=openDialog('Member of the week');if(!h3Need(body))return;
+  let r;try{r=await h3Api('member-week');}catch(e){h3Fail(body,e);return;}
+  if(!r.winner)body.append(h3('p','No member of the week yet. Chat and play to be in the running!','muted'));
+  else{body.append(h3('p','This week: '+r.winner.label+' (@'+r.winner.handle+') with '+r.winner.messages+' messages and '+r.winner.games+' games played.'));
+    if(r.you&&r.claimable)body.append(btn('Claim your '+r.reward+' coins',async()=>{try{const g=await h3Api('member-week-claim',{});toast('+'+g.paid+' coins!');await openMemberWeek();}catch(e){toast(e.message);}}));
+    else if(r.you)body.append(h3('p','You already claimed your reward this week. Nice work!','muted'));}
+  h3Back(body);
+}
+async function openWrapped(){
+  const body=openDialog('Goop Wrapped');if(!h3Need(body))return;
+  let r;try{r=await h3Api('wrapped');}catch(e){h3Fail(body,e);return;}
+  body.append(h3('h3','Your '+r.year+' on Goop'));
+  const rows=[['Messages sent',r.messages],['Games played',r.games],['Days active',r.daysActive],['Coins',r.coins],['Cosmetics owned',r.items]];
+  if(r.memberNumber)rows.push(['Member number','#'+r.memberNumber]);
+  if(r.joinedDaysAgo!=null)rows.push(['Days on Goop',r.joinedDaysAgo]);
+  for(const [k,v] of rows){const row=h3('div',null,'statusRow');row.append(h3('span',k),h3('strong',''+v));body.append(row);}
+  h3Back(body);
+}
 const HUB_EXTRA=[['Invite friends','Both of you get coins when they stick around',()=>openInvites()],['Community goal','Everyone works together for a reward',()=>openGoal()],
   ['Club wars','Clubs compete every week',()=>openClubWars()],['Season','Free rewards for playing and chatting',()=>openSeason()],['Goop Plaza','Walk around and hang out with everyone',()=>openPlaza()],
   ['Game show','Live trivia with buzzers and coin prizes',()=>openGameShow()],['Level maker','Build platformer levels and play everyone’s',()=>openLevelMaker()],
   ['Goop Studio','Pixel art and a beat maker',()=>openStudio()],['Suggestions','Vote on ideas for Goop',()=>openSuggestions()],['Link Discord','Get your Goop roles on our Discord',()=>openDiscordLink()],
-  ['Login calendar','The days you came back',()=>openCalendar()],['Coin history','Where your coins came from',()=>openCoinHistory()],['100 members','Thank you, and your gift',()=>hundredCelebration(true)],['Achievements','Earn rewards for milestones',()=>openAchievements()],['Leaderboards','Best scores and your friends',()=>openLeaderboards()],['Collections','Make and share game playlists',()=>openCollections()],['Weekly raffle','Buy tickets for the coin pot',()=>openRaffle()],['Coin bounties','Staff tasks that pay coins',()=>openBounties()],['Marketplace','Buy and sell shop items',()=>openMarket()],['Score duels','Challenge a member to beat your score',()=>openDuels()],['Daily ghost','Beat today’s target score for coins',()=>openGhost()],['Mystery crates','Open a crate for a random cosmetic',()=>openCrates()],['Pin a badge','Feature a badge on your profile',()=>openPinBadge()],['Secret Santa','Get matched and send a surprise gift',()=>openSanta()],['Compliment wall','Send a kind note to a member',()=>openCompliments()],['Your birthday','Coins and a shoutout on your day',()=>openBirthday()],['Tonight’s movie','Nominate and vote on a movie',()=>openMovieVote()],['Giveaway','Staff pick random members to win',()=>openGiveaway()]];
+  ['Login calendar','The days you came back',()=>openCalendar()],['Coin history','Where your coins came from',()=>openCoinHistory()],['100 members','Thank you, and your gift',()=>hundredCelebration(true)],['Achievements','Earn rewards for milestones',()=>openAchievements()],['Leaderboards','Best scores and your friends',()=>openLeaderboards()],['Collections','Make and share game playlists',()=>openCollections()],['Weekly raffle','Buy tickets for the coin pot',()=>openRaffle()],['Coin bounties','Staff tasks that pay coins',()=>openBounties()],['Marketplace','Buy and sell shop items',()=>openMarket()],['Score duels','Challenge a member to beat your score',()=>openDuels()],['Daily ghost','Beat today’s target score for coins',()=>openGhost()],['Mystery crates','Open a crate for a random cosmetic',()=>openCrates()],['Pin a badge','Feature a badge on your profile',()=>openPinBadge()],['Secret Santa','Get matched and send a surprise gift',()=>openSanta()],['Compliment wall','Send a kind note to a member',()=>openCompliments()],['Your birthday','Coins and a shoutout on your day',()=>openBirthday()],['Tonight’s movie','Nominate and vote on a movie',()=>openMovieVote()],['Giveaway','Staff pick random members to win',()=>openGiveaway()],['Coin jobs','Daily tasks that pay coins',()=>openJobs()],['Trade-up','Swap 3 cosmetics for a new one',()=>openTradeUp()],['Starboard','The most-reacted messages',()=>openStarboard()],['Shared watchlist','Add and tick off together',()=>openWatchlist()],['Member of the week','This week’s top member',()=>openMemberWeek()],['Goop Wrapped','Your year on Goop',()=>openWrapped()]];
 
 // ----- Invite links: ?ref=handle is remembered until you sign up -----
 (()=>{try{const m=/[?&#]ref=([A-Za-z0-9_-]{1,24})(?:[&#]|$)/.exec(location.search+location.hash);if(m)localStorage.setItem('goop-ref',m[1]);}catch{}})();
@@ -16862,7 +16923,8 @@ window.GOOP_LOGO_BIG='data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAY
 (function(){
 const CREDITS=[
   ['Admin(s)',['Haidee']],
-  ['Moderators',['Femi','Hops']],
+  ['Moderators',['Femi','Hops','Squishysquidburger']],
+  ['Trial moderators',['Tyrizzthechud','Thorfinn']],
   ['Logo makers',['Crafted','Squishysquidburger']],
   ['OGs',['Femi','Haidee','Hops','Cheese','Arc1em','electricxmax','Marijuanakisses','Orxtz2','Ppkiwi','Weird child Noah']],
 ];
@@ -17013,6 +17075,53 @@ window.goopPrograms.credits=function(root){
   sg.append(el('h3','Suggest a feature'),t,nm,send,out);wrap.append(sg);
   root.append(wrap);
 };
+})();
+/* ===== Command palette: press Ctrl+K or / to jump anywhere ===== */
+(function(){
+  const SECTIONS=[['Home','home'],['Games','games'],['Movies','movies'],['Music','music'],['Manga','manga'],['Sports','sports'],['School','school'],['AI','ai'],['Chat','chat'],['Settings','settings'],['Credits','credits']];
+  const st=document.createElement('style');
+  st.textContent='#goopPalette{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center}'
+   +'#goopPalette .pBox{margin-top:12vh;width:min(560px,92vw);background:var(--card,#15151f);color:inherit;border:1px solid rgba(255,255,255,.14);border-radius:14px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5)}'
+   +'#goopPalette input{width:100%;box-sizing:border-box;padding:14px 16px;border:0;border-bottom:1px solid rgba(255,255,255,.12);background:transparent;color:inherit;font-size:1.05rem;outline:none}'
+   +'#goopPalette .pList{max-height:50vh;overflow:auto}'
+   +'#goopPalette .pItem{display:block;width:100%;text-align:left;padding:11px 16px;border:0;background:transparent;color:inherit;cursor:pointer;font-size:.98rem}'
+   +'#goopPalette .pItem:hover,#goopPalette .pItem.sel{background:rgba(110,255,120,.14)}';
+  document.head.append(st);
+  let box,input,list,items=[],sel=0;
+  function close(){box&&box.remove();box=null;}
+  function activate(i){const it=items[i];if(!it)return;close();it.run();}
+  function setSel(i){sel=i;[...list.children].forEach((c,j)=>c.classList.toggle('sel',j===i));}
+  function go(sec){close();const a=document.querySelector('[data-goop-section="'+sec+'"]');if(a)a.click();else location.hash='#'+sec;}
+  function search(q){go('home');setTimeout(()=>{const i=document.getElementById('homeSearch'),f=document.getElementById('homeSearchForm');if(i){i.value=q;if(f&&f.requestSubmit)f.requestSubmit();else if(f)f.dispatchEvent(new Event('submit',{cancelable:true,bubbles:true}));}},60);}
+  function render(q){
+    list.replaceChildren();items=[];const ql=q.trim().toLowerCase();
+    for(const [name,sec] of SECTIONS){if(ql&&!name.toLowerCase().includes(ql))continue;items.push({label:'Go to '+name,run:()=>go(sec)});}
+    if((!ql||'community hub'.includes(ql))&&window.goopOpenCommunity)items.push({label:'Community hub',run:()=>window.goopOpenCommunity()});
+    if(ql)items.push({label:'Search Goop for “'+q.trim()+'”',run:()=>search(q.trim())});
+    sel=0;
+    items.forEach((it,i)=>{const b=document.createElement('button');b.type='button';b.className='pItem'+(i===0?' sel':'');b.textContent=it.label;b.onmousemove=()=>setSel(i);b.onclick=()=>activate(i);list.append(b);});
+  }
+  function open(){
+    if(box)return;
+    box=document.createElement('div');box.id='goopPalette';
+    const bx=document.createElement('div');bx.className='pBox';
+    input=document.createElement('input');input.placeholder='Jump to… (type to filter, Enter to go)';input.setAttribute('aria-label','Command palette');
+    list=document.createElement('div');list.className='pList';
+    bx.append(input,list);box.append(bx);document.body.append(box);
+    input.addEventListener('input',()=>render(input.value));
+    input.addEventListener('keydown',e=>{
+      if(e.key==='ArrowDown'){e.preventDefault();setSel(Math.min(sel+1,items.length-1));list.children[sel]&&list.children[sel].scrollIntoView({block:'nearest'});}
+      else if(e.key==='ArrowUp'){e.preventDefault();setSel(Math.max(sel-1,0));list.children[sel]&&list.children[sel].scrollIntoView({block:'nearest'});}
+      else if(e.key==='Enter'){e.preventDefault();activate(sel);}
+    });
+    box.addEventListener('mousedown',e=>{if(e.target===box)close();});
+    render('');input.focus();
+  }
+  document.addEventListener('keydown',e=>{
+    if((e.key==='k'||e.key==='K')&&(e.ctrlKey||e.metaKey)){e.preventDefault();if(box)close();else open();return;}
+    if(e.key==='Escape'&&box){e.preventDefault();close();return;}
+    if(e.key==='/'&&!box){const t=e.target,tag=(t&&t.tagName||'').toLowerCase();if(tag==='input'||tag==='textarea'||tag==='select'||(t&&t.isContentEditable))return;e.preventDefault();open();}
+  });
 })();
 /* ===== Offline mode: a network-first service worker keeps a copy of Goop for when there is no internet ===== */
 (function(){

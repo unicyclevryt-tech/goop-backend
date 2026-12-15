@@ -8,6 +8,7 @@ import { showcaseOf } from './hangout.mjs';
 import { earn, levelBonus, cosmeticsFor, championBadges } from './economy.mjs';
 import { receiptsOff, isRichest } from './more.mjs';
 import { pinnedBadge } from './plus2.mjs';
+import { memberWeekWinner } from './plus3.mjs';
 import { anniversaryBadge } from './hundred.mjs';
 
 const DAY = 86400000;
@@ -140,6 +141,7 @@ export async function profileExtras(target, viewer) {
   const shown = await shownPresence(target.id);
   badges.unshift(...await championBadges(target.id));
   if (await isRichest(target.id)) badges.unshift('Richest player this week');
+  try { const motw = await memberWeekWinner(); if (motw && motw.uid === target.id) badges.unshift('Member of the week'); } catch {}
   const cosmetic = (await cosmeticsFor([target.id]))[target.id] || null;
   return {
     pronouns: x.pronouns || '', status: x.status_text || x.status_emoji ? { text: x.status_text || '', emoji: x.status_emoji || '' } : null,

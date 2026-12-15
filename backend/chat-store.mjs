@@ -132,6 +132,7 @@ CREATE TABLE IF NOT EXISTS birthdays(uid TEXT PRIMARY KEY, month INTEGER NOT NUL
 CREATE TABLE IF NOT EXISTS movie_noms(week INTEGER NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, uid TEXT NOT NULL, time INTEGER NOT NULL, PRIMARY KEY(week,id));
 CREATE TABLE IF NOT EXISTS movie_votes(week INTEGER NOT NULL, uid TEXT NOT NULL, nom TEXT NOT NULL, PRIMARY KEY(week,uid));
 CREATE TABLE IF NOT EXISTS santa_signups(year INTEGER NOT NULL, uid TEXT NOT NULL, match TEXT, gifted INTEGER NOT NULL DEFAULT 0, time INTEGER NOT NULL, PRIMARY KEY(year,uid));
+CREATE TABLE IF NOT EXISTS watchlist(id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, uid TEXT NOT NULL, label TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, time INTEGER NOT NULL);
 UPDATE users SET admin=0 WHERE admin<>0;
 `;
 const rooms = [['general','general','text'],['games','games','text'],['off-topic','off-topic','text'],['voice-lounge','Lounge','voice']];
