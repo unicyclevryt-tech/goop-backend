@@ -10,6 +10,7 @@ import { receiptsOff, isRichest } from './more.mjs';
 import { pinnedBadge } from './plus2.mjs';
 import { memberWeekWinner } from './plus3.mjs';
 import { anniversaryBadge } from './hundred.mjs';
+import { currentlyAdmin } from './chat-visit.mjs';
 
 const DAY = 86400000;
 const today = () => Math.floor(Date.now() / DAY);
@@ -100,6 +101,8 @@ export async function roomExtras(room, uid, messages) {
     for (const r of rows) looks[r.uid] = { color: r.color || null, emoji: r.emoji || null, picture: !!r.picture };
     const cos = await cosmeticsFor(ids);
     for (const [uid, c] of Object.entries(cos)) looks[uid] = { ...(looks[uid] || {}), cosmetic: c };
+    // Owners get a crown next to their name in chat.
+    for (const id of ids) if (currentlyAdmin(id) >= 5) looks[id] = { ...(looks[id] || {}), owner: true };
   }
   const pollIds = messages.filter(m => m.poll).map(m => m.id);
   if (pollIds.length) {

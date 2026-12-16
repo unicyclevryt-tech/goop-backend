@@ -37,4 +37,6 @@ r=await call('buy',boss,{item:'badge-gem'});ow=await call('wallet',boss);ok(r.ow
 r=await call('equip',boss,{item:'frame-gold'});ok(r.equipped==='frame-gold','owner equips a level-locked item at level 1');
 r=await call('equip',boss,{item:'frame-founder'});ok(r.equipped==='frame-founder','owner equips a special item they never bought');
 r=await call('gift-item',boss,{item:'badge-gem',to:'amy'});ow=await call('wallet',boss);ok(r.sent&&ow.coins===0,'owner gifts an item for free');
+await call('messages/general',boss,{text:'crown check',nonce:('crown-'+Date.now()).padEnd(24,'x')});
+let mm=await call('messages/general',boss);ok(mm.looks?.[b.user.id]?.owner===true,'owner gets a crown flag in chat');
 console.log('FAILURES:',fails);process.exit(fails?1:0);
