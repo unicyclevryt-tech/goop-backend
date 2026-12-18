@@ -20,6 +20,7 @@ import { countActivity } from './more.mjs';
 import { fail, rate, clean } from './chat-policy.mjs';
 import { recordWeekly, weekly, payChampions, gotwBoard } from './economy.mjs';
 import { reviews, review } from './reviews.mjs';
+import { deadGames } from './plus6.mjs';
 
 const SOURCES = new Set(['offline', 'ugs', 'seraph', 'truffled', 'ckv', 'fourgames', 'gnmath', 'multiplayer']);
 const DAY = 86400000;
@@ -159,7 +160,9 @@ async function hidden(res) {
   await withStore(false, async () => {
     rows = await all('SELECT source,name FROM game_broken WHERE day>=? GROUP BY source,name HAVING count(*)>=3 LIMIT 2000', today() - KEEP_DAYS);
   });
-  hiddenCache = { at: Date.now(), body: { games: rows.map(r => ({ source: r.source, name: r.name })) } };
+  let dead = []; try { dead = await deadGames(); } catch {}
+  const seenKeys = new Set(rows.map(r => r.source + '|' + r.name));
+  hiddenCache = { at: Date.now(), body: { games: [...rows.map(r => ({ source: r.source, name: r.name })), ...dead.filter(g => !seenKeys.has(g.source + '|' + g.name))] } };
   send(res, 200, hiddenCache.body);
 }
 

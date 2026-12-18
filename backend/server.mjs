@@ -15,6 +15,7 @@ import { requestGame, setStatusInfo } from './community.mjs';
 import { suggest, sharedPlaylist } from './hangout.mjs';
 import { sharedMangaList } from './more.mjs';
 import { duel } from './duel.mjs';
+import { site, setSiteStatus, startSite } from './plus6.mjs';
 import { sports } from './sports.mjs';
 import { handleGoopWisp, wispPath } from './goop-wisp.mjs';
 
@@ -133,6 +134,7 @@ const server=http.createServer(async(req,res)=>{
  if (pathname.startsWith('/api/plays/')) return plays(req, res, pathname);
  if (pathname==='/api/party'||pathname.startsWith('/api/party/')) return party(req, res, pathname);
  if (pathname==='/api/duel'||pathname.startsWith('/api/duel/')) return duel(req, res, pathname);
+ if (pathname.startsWith('/api/site/')) return site(req, res, pathname);
  if (pathname==='/api/sports'||pathname.startsWith('/api/sports/')) return sports(req, res, pathname);
  // "Request a game" from the Games page. Plain text body, so browsers send it without a preflight.
  // Suggestions for Goop, from anyone (same plain-text JSON as game requests).
@@ -284,5 +286,7 @@ server.on('upgrade',(req,socket,head)=>{
 server.listen(PORT,HOST,()=>console.log(`Goop gateway listening at http://localhost:${PORT}`));
 
 setStatusInfo(()=>({services:Object.fromEntries(['movies','music','manga'].map(name=>{const s=seen[name];return [name,{state:!s.ok&&!s.fail?'unknown':(s.ok||0)>=(s.fail||0)?'ok':'down'}];}))}));
+setSiteStatus(()=>({services:Object.fromEntries(['movies','music','manga'].map(name=>{const s=seen[name];return [name,{state:!s.ok&&!s.fail?'unknown':(s.ok||0)>=(s.fail||0)?'ok':'down',lastOk:s.ok||null,lastProblem:s.fail||null}];}))}));
+startSite();
 startDiscordBridge();
 startHundred();

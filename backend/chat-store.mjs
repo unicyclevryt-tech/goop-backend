@@ -152,6 +152,11 @@ CREATE TABLE IF NOT EXISTS caption_weeks(week INTEGER PRIMARY KEY, image TEXT NO
 CREATE TABLE IF NOT EXISTS captions(id TEXT PRIMARY KEY, week INTEGER NOT NULL, uid TEXT NOT NULL, text TEXT NOT NULL, time INTEGER NOT NULL, UNIQUE(week,uid));
 CREATE TABLE IF NOT EXISTS caption_votes(week INTEGER NOT NULL, uid TEXT NOT NULL, caption TEXT NOT NULL, PRIMARY KEY(week,uid));
 CREATE TABLE IF NOT EXISTS movie_ratings(uid TEXT NOT NULL, mid TEXT NOT NULL, title TEXT NOT NULL, stars INTEGER NOT NULL, time INTEGER NOT NULL, PRIMARY KEY(uid,mid));
+CREATE TABLE IF NOT EXISTS site_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS site_errors(hash TEXT PRIMARY KEY, message TEXT NOT NULL, source TEXT, line INTEGER, page TEXT, stack TEXT, ua TEXT, count INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS online_samples(t INTEGER PRIMARY KEY, n INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS ad_events(day INTEGER NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(day,kind));
+CREATE TABLE IF NOT EXISTS dead_games(source TEXT NOT NULL, name TEXT NOT NULL, fails INTEGER NOT NULL, last INTEGER NOT NULL, PRIMARY KEY(source,name));
 `;
 const rooms = [['general','general','text'],['games','games','text'],['off-topic','off-topic','text'],['voice-lounge','Lounge','voice']];
 const context = new AsyncLocalStorage();
