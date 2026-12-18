@@ -10,6 +10,7 @@ import { hundredGet, hundredPost, hundredPublic, publicGameTags, recordInvite, w
 import { plusGet, plusPost, plusPublic, plusScores } from './plus.mjs';
 import { plus2Get, plus2Post, plus2Public } from './plus2.mjs';
 import { plus3Get, plus3Post } from './plus3.mjs';
+import { plus4Get, plus4Post, parseVoice, saveVoice, voiceFor, inGroup, groupsFor, categories } from './chat-plus4.mjs';
 import { touch, beforeSend, afterSend, pollEnds, savePollEnd, pollOpen, roomExtras, profileExtras, extrasGet, extrasPost, publicInfo, publicProfile, publicImage } from './chat-extras.mjs';
 import { invitation, playerRoute } from './player.mjs';
 import {randomBytes, randomUUID} from 'node:crypto';
@@ -152,6 +153,7 @@ async function thread(room,user){
   const channel=await one('SELECT r.kind,l.owner FROM rooms r LEFT JOIN channel_locks l ON l.room=r.id WHERE r.id=?',room);
   if(channel && await staffRoom(room) && !permissions(user.staff||0).modChannels)fail(404,'Conversation unavailable.');
   if(channel?.kind==='text')return channel;
+  if(!channel && await inGroup(room,user.id))return;
   const dm=await one('SELECT a,b FROM dms WHERE id=? AND (a=? OR b=?)',room,user.id,user.id);
   if(!dm || await blocked(dm.a,dm.b))fail(404,'Conversation unavailable.');
 }
@@ -211,6 +213,7 @@ async function messages(room,u,d){
       return {...message,...(invite?{invite:JSON.parse(invite)}:{}),roles:names?names.split(','):[]};
     });
     const tips=await tipsFor(list.map(m=>m.id));for(const m of list)if(tips[m.id])m.tips=tips[m.id];
+    const voices=await voiceFor(list.map(m=>m.id));for(const m of list)if(voices[m.id]!==undefined){m.voice=true;m.voiceSecs=voices[m.id];}
     return {messages:list,...await roomExtras(room,u.id,list)};
   }
   canSpeak(u);
@@ -228,8 +231,11 @@ async function messages(room,u,d){
     if(!await hasPerm(u,'images'))fail(403,'You need a role with the Send images permission.');
     image=parseImage(d.image);
   }
-  // A picture can be sent without a caption.
-  const text=image && (d.text===undefined || d.text==='') ? '' : clean(card?'Play '+card.name:d.text,'message',1200);
+  // A voice message: a short recorded clip, up to 30 seconds.
+  let voice=null;
+  if(d.voice!==undefined && !card && !image && !poll){rate('voice:'+u.id,8,600000);voice=parseVoice(d.voice,d.secs);}
+  // A picture or a voice message can be sent without a caption.
+  const text=(image||voice) && (d.text===undefined || d.text==='') ? '' : clean(card?'Play '+card.name:d.text,'message',1200);
   const nonce=validString(d.nonce,48);
   if(!/^[a-z0-9-]{20,48}$/i.test(nonce))fail(400,'Invalid message ID.');
   const previous=await one('SELECT id FROM msgs WHERE room=? AND uid=? AND nonce=?',room,u.id,nonce);
@@ -255,6 +261,7 @@ async function messages(room,u,d){
   const id=randomUUID();
   await run('INSERT INTO msgs VALUES(?,?,?,?,?,?,?)',id,room,u.id,u.label,text,Date.now(),nonce);
   if(image)await run('INSERT INTO msg_images(message_id,type,data) VALUES(?,?,?)',id,image.type,image.data);
+  if(voice)await saveVoice(id,voice);
   if(replyTo)await run('INSERT INTO msg_replies(message_id,reply_to) VALUES(?,?)',id,replyTo.id);
   if(poll){await run('INSERT INTO polls(message_id,options) VALUES(?,?)',id,JSON.stringify(poll.options));await savePollEnd(id,poll.ends);}
   await afterSend(u,room);
@@ -429,7 +436,7 @@ async function route(action,method,u,d,key) {
   if (['player-items','game-report','game-reports'].includes(action)) return playerRoute(action,method,u,d);
   if(method==='GET'){
     if(action==='home')return withPosting(u,{user:publicUser(u,u.staff||0), rooms:await all(`SELECT r.id,CASE WHEN r.kind='text' AND r.id=? AND r.id<>'discord' THEN r.name || ' (Discord)' ELSE r.name END AS name,r.kind,l.owner AS lockOwner,p.handle AS lockHandle
-      FROM rooms r LEFT JOIN channel_locks l ON l.room=r.id LEFT JOIN users p ON p.id=l.owner ORDER BY r.rowid`,bridgeConfig()?.room || ''),dms:await inbox(uid),
+      FROM rooms r LEFT JOIN channel_locks l ON l.room=r.id LEFT JOIN users p ON p.id=l.owner ORDER BY r.rowid`,bridgeConfig()?.room || ''),dms:await inbox(uid),groups:await groupsFor(uid),categories:await categories(),
       myRoles:await all('SELECT r.name FROM member_roles m JOIN roles r ON r.id=m.role WHERE m.uid=? ORDER BY r.name',uid),
       myPerms:(await Promise.all(Object.keys(memberPerms).map(async p=>await hasPerm(u,p)?p:null))).filter(Boolean),
       // New messages from others since this account last looked at each channel (the last day, the first time).
@@ -481,6 +488,7 @@ async function route(action,method,u,d,key) {
     const plus=await plusGet(action,u);if(plus!==undefined)return plus;
     const plus2=await plus2Get(action,u);if(plus2!==undefined)return plus2;
     const plus3=await plus3Get(action,u);if(plus3!==undefined)return plus3;
+    const plus4=await plus4Get(action,u,thread);if(plus4!==undefined)return plus4;
     fail(404,'Chat endpoint not found.');
   }
   if(action==='logout'){await run('DELETE FROM sessions WHERE hash=?',key);disconnect(uid,key);endAccountVisits(uid,key);return {};}
@@ -495,6 +503,7 @@ async function route(action,method,u,d,key) {
   { const plus=await plusPost(action,u,d);if(plus!==undefined)return plus; }
   { const plus2=await plus2Post(action,u,d);if(plus2!==undefined)return plus2; }
   { const plus3=await plus3Post(action,u,d);if(plus3!==undefined)return plus3; }
+  { const plus4=await plus4Post(action,u,d);if(plus4!==undefined)return plus4; }
   if(action==='schedule-message'){
     rate('schedule:'+uid,20,3600000);canSpeak(u);
     const room=validString(d.room,80);await thread(room,u);

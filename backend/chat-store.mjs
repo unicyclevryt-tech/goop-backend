@@ -134,6 +134,10 @@ CREATE TABLE IF NOT EXISTS movie_votes(week INTEGER NOT NULL, uid TEXT NOT NULL,
 CREATE TABLE IF NOT EXISTS santa_signups(year INTEGER NOT NULL, uid TEXT NOT NULL, match TEXT, gifted INTEGER NOT NULL DEFAULT 0, time INTEGER NOT NULL, PRIMARY KEY(year,uid));
 CREATE TABLE IF NOT EXISTS watchlist(id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, uid TEXT NOT NULL, label TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, time INTEGER NOT NULL);
 UPDATE users SET admin=0 WHERE admin<>0;
+CREATE TABLE IF NOT EXISTS msg_audio(message_id TEXT PRIMARY KEY REFERENCES msgs(id) ON DELETE CASCADE, type TEXT NOT NULL, data TEXT NOT NULL, secs INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS group_dms(id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT, time INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS group_members(grp TEXT NOT NULL, uid TEXT NOT NULL, time INTEGER NOT NULL, PRIMARY KEY(grp,uid));
+CREATE TABLE IF NOT EXISTS channel_categories(room TEXT PRIMARY KEY, category TEXT NOT NULL, pos INTEGER NOT NULL DEFAULT 0);
 `;
 const rooms = [['general','general','text'],['games','games','text'],['off-topic','off-topic','text'],['voice-lounge','Lounge','voice']];
 const context = new AsyncLocalStorage();
