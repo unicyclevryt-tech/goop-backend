@@ -342,5 +342,61 @@ const pool = {
   view: r => { const s = r.s; return { table: { w: P_W, h: P_H, r: P_R, pocket: POCKET_R, pockets: POCKETS }, balls: s.balls.map(b => ({ n: b.n, x: Math.round(b.x), y: Math.round(b.y) })), groups: s.groups, inHand: s.inHand, shot: s.shot, note: s.note }; },
 };
 
-export const GAMES2 = { reversi, words: wordchain, spy, liars, golf, pool };
+
+// ---------- Host a quiz: the host writes the questions; everyone else answers on their own screen. ----------
+const QZ_REVEAL = 5000;
+const quiz = {
+  min: 2, max: 30,
+  // Checked when the room is made: up to 30 questions, 2-4 answers each, 5-60 seconds per question.
+  setup(d) {
+    const title = clean(String(d.title || 'Quiz').slice(0, 60), 'message', 60);
+    const qs = Array.isArray(d.questions) ? d.questions.slice(0, 30) : [];
+    const out = qs.map(q => {
+      const text = clean(String(q?.q || '').slice(0, 200), 'message', 200);
+      const answers = (Array.isArray(q?.answers) ? q.answers : []).map(a => String(a || '').trim().slice(0, 80)).filter(Boolean).slice(0, 4).map(a => clean(a, 'message', 80));
+      const right = Number(q?.right);
+      if (answers.length < 2 || !Number.isInteger(right) || right < 0 || right >= answers.length) no('Each question needs at least 2 answers and one marked right.');
+      return { q: text, answers, right, secs: Math.max(5, Math.min(60, Math.round(Number(q?.secs) || 20))) };
+    });
+    if (!out.length) no('Add at least one question.');
+    return { title, questions: out };
+  },
+  init(r) {
+    const n = seats(r);
+    r.s = { i: 0, phase: 'question', until: Date.now() + r.custom.questions[0].secs * 1000, answers: {}, points: Array(n).fill(0), reveal: null };
+    r.turn = null;
+  },
+  tick(r) {
+    const s = r.s, now = Date.now(), qs = r.custom.questions, players = s.points.length - 1;
+    if (s.phase === 'question' && (now > s.until || Object.keys(s.answers).length >= players)) {
+      const q = qs[s.i], right = [], time = q.secs * 1000;
+      for (const [seat, a] of Object.entries(s.answers)) if (a.k === q.right) { s.points[seat] += 500 + Math.round(500 * Math.max(0, s.until - a.at) / time); right.push(Number(seat)); }
+      const counts = q.answers.map((_, k) => Object.values(s.answers).filter(a => a.k === k).length);
+      s.reveal = { answer: q.right, right, counts }; s.phase = 'reveal'; s.until = now + QZ_REVEAL; r.seq++;
+    } else if (s.phase === 'reveal' && now > s.until) {
+      s.i++; s.reveal = null; s.answers = {}; r.seq++;
+      if (s.i >= qs.length) {
+        s.phase = 'done'; const pts = s.points.map((p, i) => i === 0 ? -1 : p), best = Math.max(...pts);
+        end(r, pts.filter(p => p === best).length > 1 ? -1 : pts.indexOf(best));
+      } else { s.phase = 'question'; s.until = now + qs[s.i].secs * 1000; }
+    }
+  },
+  move(r, seat, d) {
+    const s = r.s;
+    if (seat === 0) { if (d.skip && s.phase === 'question') { s.until = 0; quiz.tick(r); return; } no('You are the host. Watch the answers come in.'); }
+    const k = Number(d.answer), q = r.custom.questions[s.i];
+    if (s.phase !== 'question') no('Wait for the next question.');
+    if (s.answers[seat]) no('You already answered.');
+    if (!Number.isInteger(k) || k < 0 || k >= q.answers.length) no('Pick an answer.');
+    s.answers[seat] = { k, at: Date.now() };
+    quiz.tick(r);
+  },
+  view(r, seat) {
+    const s = r.s, qs = r.custom.questions, q = qs[Math.min(s.i, qs.length - 1)];
+    return { title: r.custom.title, phase: s.phase, number: s.i + 1, of: qs.length, question: q.q, options: q.answers, left: Math.max(0, s.until - Date.now()), points: s.points,
+      answered: Object.keys(s.answers).map(Number), mine: s.answers[seat]?.k ?? null, reveal: s.reveal, host: seat === 0 };
+  },
+};
+
+export const GAMES2 = { reversi, words: wordchain, spy, liars, golf, pool, quiz };
 export const _test = { golfShot, HOLES, poolShot, rack, dictionary };

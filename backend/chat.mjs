@@ -10,6 +10,7 @@ import { hundredGet, hundredPost, hundredPublic, publicGameTags, recordInvite, w
 import { plusGet, plusPost, plusPublic, plusScores } from './plus.mjs';
 import { plus2Get, plus2Post, plus2Public } from './plus2.mjs';
 import { plus3Get, plus3Post } from './plus3.mjs';
+import { plus5Get, plus5Post, CLOUD_MAX } from './plus5.mjs';
 import { plus4Get, plus4Post, parseVoice, saveVoice, voiceFor, inGroup, groupsFor, categories } from './chat-plus4.mjs';
 import { touch, beforeSend, afterSend, pollEnds, savePollEnd, pollOpen, roomExtras, profileExtras, extrasGet, extrasPost, publicInfo, publicProfile, publicImage } from './chat-extras.mjs';
 import { invitation, playerRoute } from './player.mjs';
@@ -489,6 +490,7 @@ async function route(action,method,u,d,key) {
     const plus2=await plus2Get(action,u);if(plus2!==undefined)return plus2;
     const plus3=await plus3Get(action,u);if(plus3!==undefined)return plus3;
     const plus4=await plus4Get(action,u,thread);if(plus4!==undefined)return plus4;
+    const plus5=await plus5Get(action,u);if(plus5!==undefined)return plus5;
     fail(404,'Chat endpoint not found.');
   }
   if(action==='logout'){await run('DELETE FROM sessions WHERE hash=?',key);disconnect(uid,key);endAccountVisits(uid,key);return {};}
@@ -504,6 +506,7 @@ async function route(action,method,u,d,key) {
   { const plus2=await plus2Post(action,u,d);if(plus2!==undefined)return plus2; }
   { const plus3=await plus3Post(action,u,d);if(plus3!==undefined)return plus3; }
   { const plus4=await plus4Post(action,u,d);if(plus4!==undefined)return plus4; }
+  { const plus5=await plus5Post(action,u,d);if(plus5!==undefined)return plus5; }
   if(action==='schedule-message'){
     rate('schedule:'+uid,20,3600000);canSpeak(u);
     const room=validString(d.room,80);await thread(room,u);
@@ -721,7 +724,7 @@ export async function chat(req,res,pathname,origins){
       return reply(200,await sportsFun(action.slice(7),req.method,u,d||{}));
     }
     // Messages can carry a picture, so they may be larger.
-    const data=req.method==='POST'?await body(req,action.startsWith('messages/')||action==='save-backup'?600000:26000):null;
+    const data=req.method==='POST'?await body(req,action==='cloud-save'?CLOUD_MAX+4096:action.startsWith('messages/')||action==='save-backup'||action==='caption-image'?600000:26000):null;
     const write=req.method==='POST' && !action.startsWith('voice/');
     const result=await withStore(write,async()=>{
       const current=await one('SELECT u.* FROM sessions s JOIN users u ON u.id=s.uid WHERE s.hash=? AND s.expires>?',key,Date.now());

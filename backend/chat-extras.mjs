@@ -5,6 +5,7 @@ import { fail, clean, rate, permissions, isImage } from './chat-policy.mjs';
 import { usageSummary, health, forgetBlockedCache } from './usage.mjs';
 import { spamShield } from './social.mjs';
 import { showcaseOf } from './hangout.mjs';
+import { showcasePlusOf } from './plus5.mjs';
 import { earn, levelBonus, cosmeticsFor, championBadges } from './economy.mjs';
 import { receiptsOff, isRichest } from './more.mjs';
 import { pinnedBadge } from './plus2.mjs';
@@ -151,7 +152,7 @@ export async function profileExtras(target, viewer) {
     presence: shown, bannerColor: x.banner_color || null, bannerPicture: !!x.banner_type, cosmetic,
     ...s, badges, online: shown !== 'offline', playing: shown === 'offline' ? null : playingNow(target.id), listening: shown === 'offline' ? null : listeningNow(target.id), watching: shown === 'offline' ? null : watchingNow(target.id), reading: shown === 'offline' ? null : readingNow(target.id),
     look: { color: look.color || null, emoji: look.emoji || null, banner: look.banner || 'none', picture: !!look.avatar_type },
-    favGames: look.fav_games ? JSON.parse(look.fav_games) : [], showcase: await showcaseOf(target.id),
+    favGames: look.fav_games ? JSON.parse(look.fav_games) : [], showcase: await showcaseOf(target.id), showcasePlus: await showcasePlusOf(target.id),
     memberNumber: target.joined ? Number(early.n) + 1 : null, karma, pinnedBadge: await pinnedBadge(target.id),
     friend: !rel ? 'none' : rel.status === 'friends' ? 'friends' : rel.a === viewer ? 'sent' : 'received',
   };

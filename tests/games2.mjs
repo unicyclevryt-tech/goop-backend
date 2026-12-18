@@ -43,4 +43,15 @@ a=await post('',{game:'pool',name:'amy'});b=await post('/'+a.id+'/join',{name:'b
 ok(b.balls.length===16&&b.turn===0,'pool racks 15 balls plus the cue');
 r=await post('/'+a.id+'/move',{key:a.key,angle:0,power:1});ok(r.shot&&r.shot.frames.length>5&&r.balls.length>=10,'the break moves the balls');
 ok((await post('/'+a.id+'/move',{key:a.key,angle:0,power:2,place:{x:-5,y:9999}})).status!==500,'odd shot values do not crash the server');
+// ---- host a quiz ----
+ok((await post('',{game:'quiz',name:'host',questions:[{q:'x',answers:['a'],right:0}]})).status===400,'a quiz question with one answer is refused');
+const qs=[{q:'2+2?',answers:['3','4','5'],right:1,secs:5},{q:'Sky colour?',answers:['blue','green'],right:0,secs:5}];
+let h=await post('',{game:'quiz',name:'host',title:'Maths',questions:qs});let p1=await post('/'+h.id+'/join',{name:'pam'}),p2=await post('/'+h.id+'/join',{name:'pat'});
+r=await post('/'+h.id+'/start',{key:h.key});ok(r.phase==='question'&&r.question==='2+2?'&&r.options.length===3&&r.host&&r.title==='Maths','the host sees the first question and the quiz title');
+ok((await post('/'+h.id+'/move',{key:h.key,answer:1})).status===400,'the host cannot answer');
+await post('/'+h.id+'/move',{key:p1.key,answer:1});r=await post('/'+h.id+'/move',{key:p2.key,answer:0});
+ok(r.phase==='reveal'&&r.reveal.answer===1&&r.reveal.counts[1]===1&&r.reveal.counts[0]===1,'once everyone answers the right answer and counts are shown');
+ok(r.points[1]>=500&&r.points[2]===0&&r.points[0]===0,'a right answer scores 500 or more, a wrong one scores nothing');
+ok((await post('/'+h.id+'/switch',{key:h.key,game:'quiz'})).status!==200,'a room cannot be switched to a quiz without questions');
+
 console.log(fails?'FAILURES: '+fails:'ALL PASSED');process.exit(fails?1:0);

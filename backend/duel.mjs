@@ -26,9 +26,9 @@ function send(res, status, data) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(data));
 }
-async function body(req) {
+async function body(req, limit = 4096) {
   let size = 0; const parts = [];
-  for await (const p of req) { size += p.length; if (size > 4096) throw Object.assign(Error('Request too large.'), { status: 413 }); parts.push(p); }
+  for await (const p of req) { size += p.length; if (size > limit) throw Object.assign(Error('Request too large.'), { status: 413 }); parts.push(p); }
   try { const d = JSON.parse(Buffer.concat(parts).toString() || '{}'); if (d && typeof d === 'object') return d; } catch {}
   throw Object.assign(Error('Use JSON.'), { status: 400 });
 }
@@ -44,11 +44,13 @@ function view(r, seat) {
 export async function duel(req, res, pathname) {
   try {
     if (pathname === '/api/duel' && req.method === 'POST') {
-      const d = await body(req), g = GAMES[d.game];
+      const d = await body(req, 40000), g = GAMES[d.game];
       if (!g) return send(res, 400, { error: 'Pick a game.' });
+      let custom = null;
+      if (g.setup) { try { custom = g.setup(d); } catch (e) { return send(res, e.status || 400, { error: e.message }); } }
       if (rooms.size >= MAX) return send(res, 503, { error: 'Too many games right now. Try again later.' });
       const id = randomBytes(4).toString('hex').slice(0, 6).toUpperCase(), key = randomBytes(12).toString('hex');
-      const r = { game: d.game, players: [{ name: playerName(d.name), key }], starter: 0, score: Array(g.max).fill(0), seq: 0, touched: Date.now(), started: false, winner: null, turn: null };
+      const r = { game: d.game, custom, players: [{ name: playerName(d.name), key }], starter: 0, score: Array(g.max).fill(0), seq: 0, touched: Date.now(), started: false, winner: null, turn: null };
       if (g.max === 2) r.players.push(null);
       rooms.set(id, r);
       return send(res, 200, { id, key, ...view(r, 0) });
@@ -84,10 +86,10 @@ export async function duel(req, res, pathname) {
       if (r.started && r.winner === null) return send(res, 409, { error: 'Finish this round first.' });
       const n = r.players.filter(Boolean).length;
       if (r.players.includes(null) && d.random) return send(res, 409, { error: 'Wait for your friend to join first.' });
-      const fits = Object.keys(GAMES).filter(k => GAMES[k].min <= Math.max(n, 2) && GAMES[k].max >= n);
+      const fits = Object.keys(GAMES).filter(k => !GAMES[k].setup && GAMES[k].min <= Math.max(n, 2) && GAMES[k].max >= n);
       const others = fits.filter(k => k !== r.game);
       const next = d.random ? others[Math.floor(Math.random() * others.length)] || r.game : d.game;
-      const ok = d.random ? fits : Object.keys(GAMES).filter(k => GAMES[k].max >= n && (!r.started || GAMES[k].min <= n));
+      const ok = d.random ? fits : Object.keys(GAMES).filter(k => !GAMES[k].setup && GAMES[k].max >= n && (!r.started || GAMES[k].min <= n));
       if (!ok.includes(next)) return send(res, 400, { error: n < (GAMES[next]?.min || 0) ? 'That game needs at least ' + GAMES[next].min + ' players.' : 'That game does not fit this many players.' });
       r.game = next; if (GAMES[next].max === 2 && r.players.length < 2) r.players.push(null);
       if (GAMES[next].max > 2 && r.players.includes(null)) r.players = r.players.filter(Boolean);
