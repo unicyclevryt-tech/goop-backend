@@ -14,7 +14,9 @@
 // Rooms live in memory and end after 2 idle hours.
 import { randomBytes } from 'node:crypto';
 import { clean } from './chat-policy.mjs';
-import { GAMES } from './duel-games.mjs';
+import { GAMES as GAMES1 } from './duel-games.mjs';
+import { GAMES2 } from './duel-games2.mjs';
+const GAMES = { ...GAMES1, ...GAMES2 };
 
 const rooms = new Map();
 const IDLE = 2 * 3600000, MAX = 1000;

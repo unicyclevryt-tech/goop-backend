@@ -4,6 +4,7 @@
   "type": "module",
   "dependencies": {
     "@libsql/client": "0.18.0",
-    "@mercuryworkshop/wisp-js": "0.5.3"
+    "@mercuryworkshop/wisp-js": "0.5.3",
+    "word-list": "4.1.0"
   }
 }
