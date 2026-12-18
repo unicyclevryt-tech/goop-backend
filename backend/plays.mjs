@@ -167,7 +167,9 @@ async function hidden(res) {
 // "lower" boards are times in seconds, where less is better.
 const BOARDS = { '2048': { max: 5000000 }, snake: { max: 400 }, flap: { max: 100000 }, word: { max: 100000 },
   'mines-easy': { lower: true, min: 1, max: 99999 }, 'mines-medium': { lower: true, min: 5, max: 99999 },
-  'sudoku-easy': { lower: true, min: 20, max: 99999 }, 'sudoku-medium': { lower: true, min: 30, max: 99999 }, 'sudoku-hard': { lower: true, min: 40, max: 99999 } };
+  'sudoku-easy': { lower: true, min: 20, max: 99999 }, 'sudoku-medium': { lower: true, min: 30, max: 99999 }, 'sudoku-hard': { lower: true, min: 40, max: 99999 },
+  stack: { max: 10000000 }, bricks: { max: 1000000 }, pinball: { max: 10000000 },
+  'nono-5': { lower: true, min: 5, max: 99999 }, 'nono-10': { lower: true, min: 20, max: 99999 }, tiles: { lower: true, min: 30, max: 99999 } };
 async function submitScore(req, res) {
   rate('scores-ip:' + clientIp(req), 20, 600000);
   const d = await readJson(req), board = BOARDS[d.board];
