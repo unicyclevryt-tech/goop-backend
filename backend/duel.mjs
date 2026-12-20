@@ -16,7 +16,8 @@ import { randomBytes } from 'node:crypto';
 import { clean } from './chat-policy.mjs';
 import { GAMES as GAMES1 } from './duel-games.mjs';
 import { GAMES2 } from './duel-games2.mjs';
-const GAMES = { ...GAMES1, ...GAMES2 };
+import { GAMES3 } from './duel-games3.mjs';
+const GAMES = { ...GAMES1, ...GAMES2, ...GAMES3 };
 
 const rooms = new Map();
 const IDLE = 2 * 3600000, MAX = 1000;

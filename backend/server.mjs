@@ -17,6 +17,7 @@ import { sharedMangaList } from './more.mjs';
 import { duel } from './duel.mjs';
 import { site, setSiteStatus, startSite } from './plus6.mjs';
 import { startPlus8 } from './plus8.mjs';
+import { startPlus9, uptimeRoute } from './plus9.mjs';
 import { content } from './plus7.mjs';
 import { sports } from './sports.mjs';
 import { handleGoopWisp, wispPath } from './goop-wisp.mjs';
@@ -136,6 +137,7 @@ const server=http.createServer(async(req,res)=>{
  if (pathname.startsWith('/api/plays/')) return plays(req, res, pathname);
  if (pathname==='/api/party'||pathname.startsWith('/api/party/')) return party(req, res, pathname);
  if (pathname==='/api/duel'||pathname.startsWith('/api/duel/')) return duel(req, res, pathname);
+ if (pathname === '/api/site/uptime' && req.method === 'GET') return uptimeRoute(req, res);
  if (pathname.startsWith('/api/site/')) return site(req, res, pathname);
  if (pathname.startsWith('/api/content/')) return content(req, res, pathname);
  if (pathname==='/api/sports'||pathname.startsWith('/api/sports/')) return sports(req, res, pathname);
@@ -292,5 +294,6 @@ setStatusInfo(()=>({services:Object.fromEntries(['movies','music','manga'].map(n
 setSiteStatus(()=>({services:Object.fromEntries(['movies','music','manga'].map(name=>{const s=seen[name];return [name,{state:!s.ok&&!s.fail?'unknown':(s.ok||0)>=(s.fail||0)?'ok':'down',lastOk:s.ok||null,lastProblem:s.fail||null}];}))}));
 startSite();
 startPlus8();
+startPlus9();
 startDiscordBridge();
 startHundred();

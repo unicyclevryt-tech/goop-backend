@@ -251,6 +251,7 @@ export async function site(req, res, pathname) {
 // ---------- Owner and staff actions (chat API) ----------
 let statusFn = () => ({});
 export function setSiteStatus(fn) { statusFn = fn; }
+export const siteStatus = () => statusFn();
 const staffSees = u => !!permissions(u.staff || 0).reports || u.admin;
 export async function plus6Get(action, u) {
   if (!['site-errors', 'live-stats', 'broken', 'site-config'].includes(action)) return undefined;
@@ -277,6 +278,10 @@ export async function plus6Post(action, u, d) {
   }
   if (!u.admin) fail(403, 'Only the owner can change this.');
   if (action === 'dead-check-run') { if (!checking) void deadCheck().catch(() => {}); return { started: true }; }
+  return updateConfig(d);
+}
+// Changes feature switches and/or the banner (also used by scheduled changes). Call inside a store.
+export async function updateConfig(d) {
   const cur = await loadConfig(true);
   const features = { ...cur.features };
   if (d.features && typeof d.features === 'object') for (const k of Object.keys(FEATURES)) if (typeof d.features[k] === 'boolean') features[k] = d.features[k];
