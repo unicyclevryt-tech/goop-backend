@@ -535,4 +535,5 @@ const mafia = {
   },
 };
 
+export const chessCore = { legalChess, applyChess, attacked };
 export const GAMES = { ttt: lineGame(3, 3, 3, false), c4: lineGame(7, 6, 4, true), chess, checkers, ships, cards, trivia, typing, mancala, dots, draw, mafia };

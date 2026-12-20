@@ -16,6 +16,7 @@ import { suggest, sharedPlaylist } from './hangout.mjs';
 import { sharedMangaList } from './more.mjs';
 import { duel } from './duel.mjs';
 import { site, setSiteStatus, startSite } from './plus6.mjs';
+import { content } from './plus7.mjs';
 import { sports } from './sports.mjs';
 import { handleGoopWisp, wispPath } from './goop-wisp.mjs';
 
@@ -135,6 +136,7 @@ const server=http.createServer(async(req,res)=>{
  if (pathname==='/api/party'||pathname.startsWith('/api/party/')) return party(req, res, pathname);
  if (pathname==='/api/duel'||pathname.startsWith('/api/duel/')) return duel(req, res, pathname);
  if (pathname.startsWith('/api/site/')) return site(req, res, pathname);
+ if (pathname.startsWith('/api/content/')) return content(req, res, pathname);
  if (pathname==='/api/sports'||pathname.startsWith('/api/sports/')) return sports(req, res, pathname);
  // "Request a game" from the Games page. Plain text body, so browsers send it without a preflight.
  // Suggestions for Goop, from anyone (same plain-text JSON as game requests).

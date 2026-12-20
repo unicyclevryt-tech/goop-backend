@@ -1,6 +1,7 @@
 // Small additions to x8rr/movies (MIT licence), applied when Goop builds its Movies service:
 //  1. Keep the subtitle files that sources provide (they were dropped), so Goop can show them.
 //  2. Add genre lists and "discover" browsing, using the same TMDB key.
+//  3. Add trailers (YouTube videos TMDB lists for a title).
 // If the upstream code has changed so a step no longer fits, that step is skipped with a warning
 // and the build carries on with the original code.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -36,3 +37,16 @@ patch('src/routes/stream.js',
   '});\n\n' +
   'router.get("/movie/:id", async (req, res) => {',
   'genre browsing');
+
+patch('src/routes/stream.js',
+  'router.get("/movie/:id", async (req, res) => {',
+  '// Goop: trailers and clips on YouTube for a movie or show.\n' +
+  'router.get("/videos/:type/:id", async (req, res) => {\n' +
+  '  if (!["movie", "tv"].includes(req.params.type) || !/^\\d{1,9}$/.test(req.params.id)) return res.status(400).json({ error: "movie or tv and a number" });\n' +
+  '  let d; try { d = await tmdb(`/${req.params.type}/${req.params.id}/videos`); } catch { return res.status(502).json({ error: "Trailers are not available right now." }); }\n' +
+  '  const list = (d && d.results || []).filter((v) => v.site === "YouTube" && /^[\\w-]{11}$/.test(v.key));\n' +
+  '  const rank = (v) => (v.type === "Trailer" ? 0 : v.type === "Teaser" ? 1 : 2) + (v.official ? 0 : 0.5);\n' +
+  '  res.json({ videos: list.sort((a, b) => rank(a) - rank(b)).slice(0, 8).map((v) => ({ key: v.key, name: String(v.name || "").slice(0, 120), type: v.type })) });\n' +
+  '});\n\n' +
+  'router.get("/movie/:id", async (req, res) => {',
+  'trailers');
