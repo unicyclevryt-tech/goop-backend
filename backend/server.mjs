@@ -16,6 +16,7 @@ import { suggest, sharedPlaylist } from './hangout.mjs';
 import { sharedMangaList } from './more.mjs';
 import { duel } from './duel.mjs';
 import { site, setSiteStatus, startSite } from './plus6.mjs';
+import { startPlus8 } from './plus8.mjs';
 import { content } from './plus7.mjs';
 import { sports } from './sports.mjs';
 import { handleGoopWisp, wispPath } from './goop-wisp.mjs';
@@ -290,5 +291,6 @@ server.listen(PORT,HOST,()=>console.log(`Goop gateway listening at http://localh
 setStatusInfo(()=>({services:Object.fromEntries(['movies','music','manga'].map(name=>{const s=seen[name];return [name,{state:!s.ok&&!s.fail?'unknown':(s.ok||0)>=(s.fail||0)?'ok':'down'}];}))}));
 setSiteStatus(()=>({services:Object.fromEntries(['movies','music','manga'].map(name=>{const s=seen[name];return [name,{state:!s.ok&&!s.fail?'unknown':(s.ok||0)>=(s.fail||0)?'ok':'down',lastOk:s.ok||null,lastProblem:s.fail||null}];}))}));
 startSite();
+startPlus8();
 startDiscordBridge();
 startHundred();

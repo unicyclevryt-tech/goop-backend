@@ -55,7 +55,7 @@ r=await call('wheel',cat,{});ok(r.prize&&(r.prize.coins>0||r.prize.item)&&r.inde
 ok((await call('wheel',cat,{})).status===409,'one spin a day');
 ok((await call('wheel',cat)).spunToday===true,'spin remembered');
 // ----- profile themes -----
-const wallet=await call('wallet',tok[champ]);ok(wallet.items.filter(i=>i.kind==='theme').length===7,'themes in the shop');
+const wallet=await call('wallet',tok[champ]);ok(wallet.items.filter(i=>i.kind==='theme'&&!i.id.startsWith('anim-')).length===7&&wallet.items.filter(i=>i.id.startsWith('anim-')).length===6,'themes in the shop (still and animated)');
 ok((await call('equip',tok[champ],{item:'theme-gold'})).status===403,'level theme locked');
 ok((await call('buy',tok[champ],{item:'theme-forest'})).owned,'theme bought');
 ok((await call('equip',tok[champ],{item:'theme-forest'})).equipped==='theme-forest','theme on');

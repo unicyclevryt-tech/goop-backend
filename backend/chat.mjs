@@ -13,6 +13,7 @@ import { plus3Get, plus3Post } from './plus3.mjs';
 import { plus5Get, plus5Post, CLOUD_MAX } from './plus5.mjs';
 import { plus6Get, plus6Post } from './plus6.mjs';
 import { plus7Get, plus7Post } from './plus7.mjs';
+import { plus8Get, plus8Post } from './plus8.mjs';
 import { plus4Get, plus4Post, parseVoice, saveVoice, voiceFor, inGroup, groupsFor, categories } from './chat-plus4.mjs';
 import { touch, beforeSend, afterSend, pollEnds, savePollEnd, pollOpen, roomExtras, profileExtras, extrasGet, extrasPost, publicInfo, publicProfile, publicImage } from './chat-extras.mjs';
 import { invitation, playerRoute } from './player.mjs';
@@ -495,6 +496,7 @@ async function route(action,method,u,d,key) {
     const plus5=await plus5Get(action,u);if(plus5!==undefined)return plus5;
     const plus6=await plus6Get(action,u);if(plus6!==undefined)return plus6;
     const plus7=await plus7Get(action,u);if(plus7!==undefined)return plus7;
+    const plus8=await plus8Get(action,u);if(plus8!==undefined)return plus8;
     fail(404,'Chat endpoint not found.');
   }
   if(action==='logout'){await run('DELETE FROM sessions WHERE hash=?',key);disconnect(uid,key);endAccountVisits(uid,key);return {};}
@@ -513,6 +515,7 @@ async function route(action,method,u,d,key) {
   { const plus5=await plus5Post(action,u,d);if(plus5!==undefined)return plus5; }
   { const plus6=await plus6Post(action,u,d);if(plus6!==undefined)return plus6; }
   { const plus7=await plus7Post(action,u,d);if(plus7!==undefined)return plus7; }
+  { const plus8=await plus8Post(action,u,d,thread);if(plus8!==undefined)return plus8; }
   if(action==='schedule-message'){
     rate('schedule:'+uid,20,3600000);canSpeak(u);
     const room=validString(d.room,80);await thread(room,u);

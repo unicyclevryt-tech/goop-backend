@@ -96,6 +96,13 @@ export const ITEMS = [
   { id: 'theme-aurora', kind: 'theme', name: 'Aurora profile', value: 'linear-gradient(135deg,#0f766e,#4338ca)', price: 200 },
   { id: 'theme-space', kind: 'theme', name: 'Space profile', value: 'radial-gradient(circle at 30% 20%,#4c1d95,#0b0b1e 70%)', price: 300 },
   { id: 'theme-gold', kind: 'theme', name: 'Golden profile', value: 'linear-gradient(135deg,#713f12,#a16207)', price: 0, level: 25 },
+  // Animated profile backgrounds: the page animates "animated:<name>" and uses the colours after the | as the still picture (and with reduced motion).
+  { id: 'anim-aurora', kind: 'theme', name: 'Moving aurora profile', value: 'animated:aurora|linear-gradient(135deg,#0f766e,#4338ca)', price: 350 },
+  { id: 'anim-lava', kind: 'theme', name: 'Lava lamp profile', value: 'animated:lava|linear-gradient(135deg,#9a3412,#be185d)', price: 350 },
+  { id: 'anim-stars', kind: 'theme', name: 'Twinkling stars profile', value: 'animated:stars|radial-gradient(circle at 30% 20%,#1e1b4b,#030712 70%)', price: 400 },
+  { id: 'anim-waves', kind: 'theme', name: 'Ocean waves profile', value: 'animated:waves|linear-gradient(180deg,#0369a1,#082f49)', price: 350 },
+  { id: 'anim-goo', kind: 'theme', name: 'Goo drip profile', value: 'animated:goo|linear-gradient(180deg,#14532d,#052e16)', price: 300 },
+  { id: 'anim-rainbow', kind: 'theme', name: 'Rainbow shift profile', value: 'animated:rainbow|linear-gradient(135deg,#dc2626,#7c3aed)', price: 450 },
   // Never in the shop: the Founding 100 (the first 100 members) and the free season rewards.
   { id: 'frame-founder', kind: 'frame', name: 'Founding 100 frame', value: '#a855f7', price: 0, special: 'founder' },
   { id: 'badge-founder', kind: 'badge', name: 'Founding 100 badge', value: '❖', price: 0, special: 'founder' },

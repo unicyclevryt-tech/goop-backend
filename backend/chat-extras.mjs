@@ -313,8 +313,9 @@ export async function extrasPost(action, u, d, can, logMod) {
     if (!m) fail(400, 'Use a PNG, WebP or GIF picture.');
     const bytes = Buffer.from(m[2], 'base64');
     if (bytes.length > 50000 || !isImage(m[1], bytes)) fail(400, 'Emoji pictures must be under 50 KB.');
-    if (Number((await one('SELECT count(*) AS n FROM emojis WHERE name NOT IN (SELECT name FROM club_emojis)')).n) >= 200) fail(409, 'The server already has 200 custom emoji.');
+    if (Number((await one('SELECT count(*) AS n FROM emojis WHERE name NOT IN (SELECT name FROM club_emojis) AND name NOT IN (SELECT name FROM stickers)')).n) >= 200) fail(409, 'The server already has 200 custom emoji.');
     if (await one('SELECT 1 FROM club_emojis WHERE name=?', name)) fail(409, 'A club uses that emoji name.');
+    if (name.startsWith('st_')) fail(400, 'Names starting with st_ are kept for sticker packs.');
     await run('INSERT INTO emojis(name,type,data,by_user,time) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET type=excluded.type,data=excluded.data', name, m[1], m[2], u.id, Date.now());
     await logMod(u, 'emoji-add', null, name);
     return {};

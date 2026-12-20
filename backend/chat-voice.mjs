@@ -3,6 +3,7 @@ import { one, all } from './chat-store.mjs';
 import { fail, rate } from './chat-policy.mjs';
 
 const seats=new Map();
+export const SOUNDS=new Set(['horn','drums','clap','ding','boo','tada','wah','whoosh','bell','laser']);
 function prune() {
   for(const [id,s] of seats) if (s.seen < Date.now()-90000) seats.delete(id);
 }
@@ -34,7 +35,7 @@ export async function voice(action,user,session,data) {
     if(others.length>=6) fail(409,'This voice channel is full.');
     disconnect(user.id);
     const ticket=randomUUID();
-    seats.set(ticket,{ticket,uid:user.id,session,label:user.label,room:data.room,seen:Date.now(),signals:[],seq:0});
+    seats.set(ticket,{ticket,uid:user.id,session,label:user.label,room:data.room,seen:Date.now(),signals:[],seq:0,sounds:data.sounds===true});
     return {ticket,iceServers:ice(user.id)};
   }
   const seat=seats.get(data.ticket);
@@ -60,6 +61,12 @@ export async function voice(action,user,session,data) {
     signal={type:'candidate',candidate:input.candidate,sdpMid:typeof input.sdpMid==='string'?input.sdpMid.slice(0,64):null,sdpMLineIndex:Number.isInteger(input.sdpMLineIndex)?input.sdpMLineIndex:0};
   else if (['offer','answer'].includes(input?.type) && typeof input.sdp==='string' && input.sdp.length<=20000 && /^m=audio /m.test(input.sdp) && !/^m=(?!audio )/m.test(input.sdp))
     signal={type:input.type,sdp:input.sdp};
+  else if (input?.type==='sound' && SOUNDS.has(input.name)) {
+    // Soundboard: only sent to people whose page can play it (older pages would choke on it).
+    rate('voice-sound:'+user.id,12,20000);
+    if(!peer.sounds) return {};
+    signal={type:'sound',name:input.name,label:seat.label};
+  }
   else fail(400,'Invalid audio signal.');
   if(peer.signals.length>=160) fail(429,'Peer is busy. Rejoin voice.');
   peer.signals.push({from:seat.ticket,seq:++peer.seq,signal});
