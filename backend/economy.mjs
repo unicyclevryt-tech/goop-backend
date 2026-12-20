@@ -149,7 +149,7 @@ export async function weekly(board, lower) {
 export const GOTW_BOARDS = ['2048', 'snake', 'flap', 'word', 'mines-medium', 'sudoku-medium'];
 export const gotwBoard = (week = weekOf(today())) => GOTW_BOARDS[week % GOTW_BOARDS.length];
 // Last week's winners get 100 coins and a trophy badge (through the browsers they've signed in to chat on).
-const LOWER = b => /^(mines|sudoku|nono)-|^tiles$/.test(b);
+const LOWER = b => /^(mines|sudoku|nono|memory)-|^(tiles|reaction|wsearch|cross|sudoku6|killer)$/.test(b);
 export async function payChampions() {
   const week = weekOf(today()) - 1;
   const done = await one("SELECT value FROM site_settings WHERE key='champions-paid'");
@@ -170,7 +170,7 @@ export async function payChampions() {
 }
 export async function championBadges(uid) {
   const rows = await all('SELECT board FROM champions WHERE uid=? AND week>=?', uid, weekOf(today()) - 1);
-  const names = { '2048': '2048', snake: 'Snake', flap: 'Goop Flap', word: 'Goop Word', 'mines-easy': 'Minesweeper', 'mines-medium': 'Minesweeper', 'sudoku-easy': 'Sudoku', 'sudoku-medium': 'Sudoku', 'sudoku-hard': 'Sudoku', stack: 'Block Stacker', bricks: 'Brick Breaker', pinball: 'Pinball', 'nono-5': 'Nonograms', 'nono-10': 'Nonograms', tiles: 'Tile Match' };
+  const names = { '2048': '2048', snake: 'Snake', flap: 'Goop Flap', word: 'Goop Word', 'mines-easy': 'Minesweeper', 'mines-medium': 'Minesweeper', 'sudoku-easy': 'Sudoku', 'sudoku-medium': 'Sudoku', 'sudoku-hard': 'Sudoku', stack: 'Block Stacker', bricks: 'Brick Breaker', pinball: 'Pinball', 'nono-5': 'Nonograms', 'nono-10': 'Nonograms', tiles: 'Tile Match', survive: 'Goop Survivors', beats: 'Goop Beats', typing: 'Typing Test', aim: 'Reflex Trainer', reaction: 'Reflex Trainer', 'memory-4': 'Memory Match', 'memory-6': 'Memory Match', wsearch: 'Word Search', cross: 'Mini Crossword', sudoku6: 'Sudoku Plus', killer: 'Sudoku Plus' };
   return [...new Set(rows.map(r => /^gotw-\d$/.test(r.board) ? 'Game of the week ' + ['winner', 'runner-up', 'third place'][r.board.slice(5) - 1] : (names[r.board] || r.board) + ' champion'))];
 }
 

@@ -172,7 +172,10 @@ const BOARDS = { '2048': { max: 5000000 }, snake: { max: 400 }, flap: { max: 100
   'mines-easy': { lower: true, min: 1, max: 99999 }, 'mines-medium': { lower: true, min: 5, max: 99999 },
   'sudoku-easy': { lower: true, min: 20, max: 99999 }, 'sudoku-medium': { lower: true, min: 30, max: 99999 }, 'sudoku-hard': { lower: true, min: 40, max: 99999 },
   stack: { max: 10000000 }, bricks: { max: 1000000 }, pinball: { max: 10000000 },
-  'nono-5': { lower: true, min: 5, max: 99999 }, 'nono-10': { lower: true, min: 20, max: 99999 }, tiles: { lower: true, min: 30, max: 99999 } };
+  'nono-5': { lower: true, min: 5, max: 99999 }, 'nono-10': { lower: true, min: 20, max: 99999 }, tiles: { lower: true, min: 30, max: 99999 },
+  survive: { max: 10000000 }, beats: { max: 10000000 }, typing: { max: 250 }, aim: { max: 2000 }, reaction: { lower: true, min: 100, max: 2000 },
+  'memory-4': { lower: true, min: 5, max: 99999 }, 'memory-6': { lower: true, min: 15, max: 99999 }, wsearch: { lower: true, min: 20, max: 99999 }, cross: { lower: true, min: 15, max: 99999 },
+  sudoku6: { lower: true, min: 10, max: 99999 }, killer: { lower: true, min: 60, max: 99999 } };
 async function submitScore(req, res) {
   rate('scores-ip:' + clientIp(req), 20, 600000);
   const d = await readJson(req), board = BOARDS[d.board];
